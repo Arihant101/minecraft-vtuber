@@ -131,7 +131,7 @@ export class FaceTracker {
   poll() {
     const v = this.video;
     if (!this.landmarker || !this.stream || v.readyState < 2) return false;
-    if ('requestVideoFrameCallback' in v) {
+    if ('requestVideoFrameCallback' in v && !document.hidden) {   // frame callbacks pause while hidden
       if (!this.newFrame) return false;              // no new webcam frame since last time
       this.newFrame = false;
     } else {

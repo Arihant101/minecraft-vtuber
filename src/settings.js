@@ -70,6 +70,9 @@ export const DEFAULTS = () => ({
     smoothing: 0.55,
     minVisibility: 0.6,      // below this an arm counts as out of view -> idle pose
   },
+  obs: {
+    transparent: true,       // OBS overlay ignores the background and shows only the model
+  },
   perf: {
     cameraFps: 30,           // requested webcam frame rate: 30 | 60
     cameraRes: '480p',       // 480p | 720p
@@ -95,8 +98,12 @@ export const DEFAULTS = () => ({
     lights: DEFAULT_LIGHTS(),
   },
   scene: {
-    background: 'color',     // color | transparent | green
+    background: 'color',     // color | image | transparent | green
     bgColor: '#1d2230',
+    bgUrl: '',               // image/video URL (used when no file is uploaded)
+    bgFit: 'cover',          // cover | contain | stretch | center | tile
+    bgBlur: 0,               // px
+    bgDim: 0,                // 0..0.9 darken
     floor: false,
     lockCamera: false,
     fov: 30,

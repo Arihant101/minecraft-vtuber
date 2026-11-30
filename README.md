@@ -2,9 +2,51 @@
 
 Webcam face tracking that drives a 3D voxel model built from any Minecraft skin.
 
-## Run it
-Double-click **`start.bat`**, or run `npm start` and open http://localhost:8417.
-(The webcam only works when the page is served from localhost, so opening `index.html` directly won't work.)
+## Installation
+
+### Requirements
+- **[Node.js](https://nodejs.org/) 18 or newer.** It's used only to install the libraries and run a small local web server. Choose the LTS installer, and check it worked with `node --version`.
+- **Google Chrome or Microsoft Edge.** Other browsers haven't been tested.
+- **A webcam.** A **microphone** is optional, for mouth movement.
+- **An internet connection for the first run**, to download the libraries and, unless you download them yourself (see below), the tracking models.
+
+### Steps
+1. **Get the code.** Clone the repository, or download it as a ZIP and extract it somewhere, for example `Documents\Minecraft VTuber`.
+   ```
+   git clone <repository-url> "Minecraft VTuber"
+   cd "Minecraft VTuber"
+   ```
+2. **Install the libraries** (three.js, MediaPipe and lil-gui go into `node_modules/`):
+   ```
+   npm install
+   ```
+   On Windows you can skip this step, because `start.bat` runs it automatically every time it starts.
+3. **Optional: download the tracking models for offline use.** Without them the app downloads the models from Google each time it starts. Run these from the project folder:
+   ```
+   mkdir models
+   curl -L -o models/face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+   curl -L -o models/pose_landmarker_lite.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+   curl -L -o models/pose_landmarker_full.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task
+   ```
+   In Windows PowerShell, the default on Windows 10 and 11, type `curl.exe` instead of `curl`; there, `curl` runs a different command. Command Prompt, macOS and Linux use `curl` as shown.
+
+### Running it
+- **Windows:** double-click **`start.bat`**. It starts the server and opens http://localhost:8417 in your browser.
+- **Any system:** run `npm start`, then open http://localhost:8417.
+
+Keep the terminal window open while you use the app, and press Ctrl+C in it to stop. The first time you start the webcam and microphone, the browser asks for permission. Click **Allow**.
+
+You must open the page through the server. Opening `index.html` directly won't work, because browsers only allow webcam access on `localhost` or `https`.
+
+### Updating
+Pull or download the new version, run `npm install` again, then restart. Your settings, skin, painted faces and background are stored in the browser, so they're kept.
+
+### Troubleshooting
+- **`EADDRINUSE` error when starting:** another copy is probably already running, so close that terminal window. Or use a different port: `PORT=9000 npm start` (macOS/Linux) or `set PORT=9000 && npm start` (Windows Command Prompt).
+- **Webcam permission denied:** click the camera icon in the address bar, allow the camera and the microphone, then reload.
+- **Webcam is black or won't start:** another app (OBS, Discord, Zoom, Teams) may be using it. Close that app, or in OBS use the browser window instead of capturing the webcam directly.
+- **"Face tracking failed to load":** you're offline and the models aren't in `models/`. Connect to the internet once, or download them (step 3).
+- **Low FPS:** see *Performance* under *Using it*, and make sure hardware acceleration is on in your browser settings.
 
 ## Using it
 - **Skin:** drag a skin PNG onto the page, use *Upload skin PNG*, or type a username and click *Load skin from username*. 64×64, legacy 64×32 and HD skins all work. Slim arms are detected automatically.
@@ -16,13 +58,35 @@ Double-click **`start.bat`**, or run `npm start` and open http://localhost:8417.
 - **Blinks** come from the webcam. Turn on *Separate eyes (winks)* so each half of the *Eyes closed* face closes on its own.
 - **Look:** *Model* has voxel size, outer-layer style and depth, and shading. *Lighting* has exposure, ambient and sky light, and add/remove lights with colour, intensity, position and shadows.
 - **Performance:** turn on *Performance → Show FPS counter* to see render FPS, tracking FPS, what your webcam actually delivers, and how many milliseconds the face and body trackers take. *Fast preset* applies the cheap options in one click. You can also ask for a 60 fps webcam, run arm tracking every 2nd or 3rd frame, lower the render resolution, cap the render FPS and set shadow quality. Keep the browser window visible while streaming, because browsers slow down hidden windows.
+- **Background:** *Scene & camera → Background → Image / video*. Upload any image (PNG, JPG, GIF, WebP) or a looping video, or paste an image URL. You can choose fill, fit, stretch, centre or tile, and add blur and darken. Dropping a file onto the page works too: skin-sized PNGs (64×64 or 64×32) load as the skin, and anything else becomes the background. The background is saved in the browser and included in exported settings files.
 - **H** hides all UI. Drag to orbit, scroll to zoom, right-drag to pan.
 
 ## Streaming with OBS
-1. Set *Scene & camera → Background* to **Green screen** and press **H** to hide the UI.
-2. In OBS, add a **Window Capture** of the browser window, then add a **Chroma Key** filter (green).
 
-The webcam and mic turn back on automatically if they were on last time. Settings, painted faces and your skin are saved in the browser automatically. Use *Save / load settings* to export them as a file, which includes the skin.
+### Browser Source (recommended)
+The app has two pages that stay in sync through the local server:
+- **Control page**, http://localhost:8417, in Chrome or Edge. It runs your webcam, mic and tracking and has all the settings.
+- **Overlay page**, http://localhost:8417/overlay, in OBS. It shows only the model, with a transparent background, and follows the control page live.
+
+Setup:
+1. Start the app and open the control page. Get the webcam (and mic) running, and set everything up there.
+2. In OBS: **Sources → + → Browser**.
+   - **URL:** `http://localhost:8417/overlay`. The panel's *OBS (Browser Source) → Copy overlay URL* copies it for you.
+   - **Width/Height:** your canvas size, e.g. `1920` × `1080`.
+   - Leave **Shutdown source when not visible** and **Refresh browser when scene becomes active** unchecked.
+3. The control page's *OBS* section should now say **1 connected ✔**.
+
+Notes:
+- **Keep the control page running while you stream.** It does the tracking. It keeps tracking when minimised or covered by OBS, at about 30 fps.
+- **Changes show up live:** skin, faces, lighting, camera angle, background and so on. Drag the camera in the control page to frame the shot.
+- **Background:** OBS gets a transparent background by default, so your OBS scene shows behind the model. Untick *Transparent background in OBS* to use the app's colour or image background instead.
+- **No webcam access in OBS:** OBS never touches your webcam for this, so it doesn't fight Discord or Zoom for the camera.
+- **Shared storage:** settings, skin, painted faces and background are also stored by the server in `data/`. That's how OBS, which has its own separate browser storage, gets them.
+
+### Window Capture (alternative)
+Set the background to **Green screen** (or an image), press **H** to hide the UI, and add a **Window Capture** of the browser window in OBS. With green screen, add a **Chroma Key** filter.
+
+The webcam and mic turn back on automatically if they were on last time. Use *Save / load settings* to export everything to a file, including the skin and background.
 
 ## Files
 - `src/model.js`: turns the skin into voxel geometry and rigs it. The head is rebuilt for each expression
@@ -32,5 +96,8 @@ The webcam and mic turn back on automatically if they were on last time. Setting
 - `src/arms.js`: body landmarks to arm rotations (upper arm, elbow hinge, hand twist)
 - `src/skin.js`: skin loading, legacy conversion, slim detection and the built-in placeholder skin
 - `src/scene.js`: renderer, camera, background and lights
+- `src/background.js`: background image/video, stored in IndexedDB
+- `src/sync.js`: shared state and the live link between the control page and OBS overlays
+- `server.js`: local web server; stores shared state in `data/` and relays tracking to overlays over a WebSocket
 - `src/ui.js`: the settings panel
 - `models/*.task`: the face and body tracking models. They're not in git; if they're missing the app downloads them from Google

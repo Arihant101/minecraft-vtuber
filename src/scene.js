@@ -63,7 +63,8 @@ export class Stage {
 
   applyScene(s) {
     const sc = s.scene;
-    if (sc.background === 'transparent') { this.scene.background = null; this.renderer.setClearColor(0x000000, 0); }
+    // 'image': the page draws the picture behind a transparent canvas.
+    if (sc.background === 'transparent' || sc.background === 'image') { this.scene.background = null; this.renderer.setClearColor(0x000000, 0); }
     else this.scene.background = new THREE.Color(sc.background === 'green' ? '#00ff00' : sc.bgColor);
     this.floor.visible = sc.floor;
     this.controls.enabled = !sc.lockCamera;

@@ -136,8 +136,15 @@ export function buildGui(app) {
 
   // ---- Scene
   const fScene = gui.addFolder('Scene & camera');
-  fScene.add(s.scene, 'background', { 'Solid colour': 'color', 'Green screen': 'green', 'Transparent': 'transparent' }).name('Background').onChange(rescene);
+  fScene.add(s.scene, 'background', { 'Solid colour': 'color', 'Image / video': 'image', 'Green screen': 'green', 'Transparent': 'transparent' }).name('Background').onChange((v) => { rescene(); if (v === 'image' && !app.bg.hasSource(s.scene)) app.pickBackgroundFile(); });
   fScene.addColor(s.scene, 'bgColor').name('Background colour').onChange(rescene);
+  fScene.add({ up: () => app.pickBackgroundFile() }, 'up').name('🖼 Upload background image / video…');
+  fScene.add(s.scene, 'bgUrl').name('…or image URL').onFinishChange(save);
+  fScene.add({ go: () => app.useBackgroundUrl() }, 'go').name('Use image URL');
+  fScene.add(s.scene, 'bgFit', { 'Fill (crop)': 'cover', 'Fit (letterbox)': 'contain', 'Stretch': 'stretch', 'Centre (original size)': 'center', 'Tile': 'tile' }).name('Image fit').onChange(rescene);
+  fScene.add(s.scene, 'bgBlur', 0, 30, 0.5).name('Image blur').onChange(rescene);
+  fScene.add(s.scene, 'bgDim', 0, 0.9, 0.01).name('Image darken').onChange(rescene);
+  fScene.add({ rm: () => app.removeBackground() }, 'rm').name('✕ Remove background image');
   fScene.add(s.scene, 'floor').name('Floor shadow').onChange(rescene);
   fScene.add(s.scene, 'fov', 10, 70, 1).name('Field of view').onChange(rescene);
   fScene.add({ v: () => app.setView('head') }, 'v').name('📷 Head close-up');
@@ -145,6 +152,18 @@ export function buildGui(app) {
   fScene.add({ v: () => app.setView('full') }, 'v').name('📷 Full body');
   fScene.add(s.scene, 'lockCamera').name('Lock camera (no drag)').onChange(rescene);
   fScene.close();
+
+  // ---- OBS
+  const fObs = gui.addFolder('OBS (Browser Source)');
+  const obsInfo = { status: 'not connected', url: app.overlayUrl };
+  const statusCtrl = fObs.add(obsInfo, 'status').name('Overlays in OBS').disable();
+  app.obsStatus = () => {
+    obsInfo.status = !app.link?.connected ? 'server not reachable' : app.overlays ? `${app.overlays} connected ✔` : 'none connected';
+    statusCtrl.updateDisplay();
+  };
+  fObs.add(obsInfo, 'url').name('Browser Source URL').disable();
+  fObs.add({ copy: () => app.copyOverlayUrl() }, 'copy').name('📋 Copy overlay URL');
+  fObs.add(s.obs, 'transparent').name('Transparent background in OBS').onChange(save);
 
   // ---- Performance
   const fPerf = gui.addFolder('Performance');
