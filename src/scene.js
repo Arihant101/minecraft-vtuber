@@ -38,6 +38,12 @@ export class Stage {
     window.addEventListener('resize', () => this.resize());
   }
 
+  /** scale: 0.25..1 of the display's pixel density (capped at 2x). */
+  setRenderScale(scale) {
+    const ratio = Math.min(window.devicePixelRatio, 2) * scale;
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
@@ -96,6 +102,12 @@ export class Stage {
       light.intensity = cfg.enabled === false ? 0 : cfg.intensity;
       light.position.set(cfg.x, cfg.y, cfg.z);
       light.castShadow = L.shadows && !!cfg.castShadow;
+      const size = s.perf.shadowSize;
+      if (light.shadow.mapSize.x !== size) {
+        light.shadow.mapSize.set(size, size);
+        light.shadow.map?.dispose();
+        light.shadow.map = null;   // re-created at the new size on the next render
+      }
       if (light.isPointLight) light.distance = cfg.range || 0;
       gizmo.position.copy(light.position);
       gizmo.material.color.set(cfg.color);

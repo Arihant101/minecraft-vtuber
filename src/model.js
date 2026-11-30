@@ -35,6 +35,7 @@ function partDefs(slim) {
 }
 
 const _c = new THREE.Color();
+const _idleQ = new THREE.Quaternion(), _armQ = new THREE.Quaternion();
 function srgb(r, g, b) { _c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); return [_c.r, _c.g, _c.b]; }
 
 class GeoBuffer {
@@ -112,9 +113,14 @@ function buildPart(def, skin, opts) {
   // Dark core so gaps between voxels don't show through the part.
   if (vs < 0.999) {
     const core = srgb(avg[0] / n * 0.35, avg[1] / n * 0.35, avg[2] / n * 0.35);
-    const c = dims.map((d, a) => P0[a] + d / 2);
-    const hs = dims.map((d) => Math.max(d / 2 - e * 0.5, 0.05));
-    buf.box(c, hs, core);
+    const lo = P0.map((v) => v + e * 0.5), hi = P0.map((v, a) => v + dims[a] - e * 0.5);
+    // Jointed parts get two core pieces so the core bends at the elbow instead of cutting across it.
+    const ranges = opts.splitY !== undefined ? [[lo[1], opts.splitY], [opts.splitY, hi[1]]] : [[lo[1], hi[1]]];
+    for (const [y0, y1] of ranges) {
+      const c = [(lo[0] + hi[0]) / 2, (y0 + y1) / 2, (lo[2] + hi[2]) / 2];
+      const hs = [Math.max((hi[0] - lo[0]) / 2, 0.05), Math.max((y1 - y0) / 2, 0.05), Math.max((hi[2] - lo[2]) / 2, 0.05)];
+      buf.box(c, hs, core);
+    }
   }
 
   // ---- Outer layer (hat / jacket / sleeves / trousers).
@@ -153,6 +159,25 @@ function buildPart(def, skin, opts) {
   return buf.toGeometry();
 }
 
+/**
+ * Fake elbow: every vertex above the middle of the joint row follows the upper arm
+ * (bone 0), everything below follows the forearm (bone 1). The joint row's voxels
+ * straddle that line, so that row of pixels stretches when the elbow bends.
+ */
+function addElbowSkin(geo, splitY) {
+  const pos = geo.attributes.position;
+  const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
+  for (let i = 0; i < pos.count; i++) {
+    idx[i * 4] = pos.getY(i) > splitY - 1e-4 ? 0 : 1;
+    w[i * 4] = 1;
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
+}
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const _elbowIdle = new THREE.Quaternion();
+
 /** The rigged avatar: pivot groups + meshes. The head is rebuilt per expression. */
 export class Avatar {
   constructor() {
@@ -187,11 +212,35 @@ export class Avatar {
     this.opts = { voxelSize: m.voxelSize, showOuter: m.showOuter, outerStyle: m.outerStyle, outerThickness: m.outerThickness };
     this.headDef = defs.head;
     this.invalidateFaces();
+    // Elbow joint: the row (counted from the shoulder, 0 = top) that stretches.
+    // Arm groups pivot at the shoulder; the arm's top is at y = 2.
+    const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
+    const splitY = 1.5 - row;                    // middle of the joint row
+    this.elbows = {};
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
       if (old) { if (name !== 'head') old.geometry.dispose(); old.parent.remove(old); }
-      const geo = name === 'head' ? new THREE.BufferGeometry() : buildPart(def, skin, this.opts);
-      const mesh = new THREE.Mesh(geo, this.material);
+      const isArm = name === 'leftArm' || name === 'rightArm';
+      const jointed = isArm && m.elbows;
+      const geo = name === 'head' ? new THREE.BufferGeometry()
+        : buildPart(def, skin, jointed ? { ...this.opts, splitY } : this.opts);
+      let mesh;
+      if (jointed) {
+        addElbowSkin(geo, splitY);
+        mesh = new THREE.SkinnedMesh(geo, this.material);
+        const upper = new THREE.Bone(), elbow = new THREE.Bone();
+        elbow.position.set(0, splitY, 0);
+        upper.add(elbow);
+        mesh.add(upper);
+        mesh.frustumCulled = false;
+        this.groups[name].add(mesh);
+        this.groups[name].updateMatrixWorld(true);
+        mesh.bind(new THREE.Skeleton([upper, elbow]));
+        this.groups[name].remove(mesh);
+        this.elbows[name === 'leftArm' ? 'left' : 'right'] = elbow;
+      } else {
+        mesh = new THREE.Mesh(geo, this.material);
+      }
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.name = name;
       this.meshes[name] = mesh;
@@ -255,6 +304,28 @@ export class Avatar {
     g.leftArm.rotation.set(-Math.sin(t * 0.9) * 0.05 * sway, 0, 0.06 + (Math.sin(t * 1.3 + 1) * 0.03 + breath * 0.1) * sway);
     g.rightLeg.rotation.set(0, 0, 0);
     g.leftLeg.rotation.set(0, 0, 0);
+
+    // Tracked arms: blend from the idle pose towards the tracked rotation.
+    // Arm rotations come in avatar space; the arms hang off the torso, so undo its rotation.
+    for (const side of ['left', 'right']) {
+      const arm = pose.arms?.[side];
+      if (!arm || arm.w < 0.001) continue;
+      const group = side === 'left' ? g.leftArm : g.rightArm;
+      _idleQ.copy(group.quaternion);
+      _armQ.copy(g.torso.quaternion).invert().multiply(arm.q);
+      group.quaternion.copy(_idleQ).slerp(_armQ, arm.w);
+    }
+
+    // Elbows: a slight idle bend, blended towards the tracked bend.
+    for (const side of ['left', 'right']) {
+      const bone = this.elbows?.[side];
+      if (!bone) continue;
+      const idle = THREE.MathUtils.degToRad(a.elbowBend) + Math.sin(t * 1.1 + (side === 'left' ? 1 : 0)) * 0.04 * sway;
+      _elbowIdle.setFromAxisAngle(X_AXIS, -idle);
+      const arm = pose.arms?.[side];
+      bone.quaternion.copy(_elbowIdle);
+      if (arm && arm.w > 0.001 && arm.qe) bone.quaternion.slerp(arm.qe, arm.w);
+    }
 
     this.setFace({ eyeR: pose.blinkR, eyeL: pose.blinkL, mouth: pose.mouthLevel });
   }

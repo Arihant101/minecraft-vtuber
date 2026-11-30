@@ -7,7 +7,8 @@ import { buildGui } from './ui.js';
 import { Mic, MouthGate, FaceMouthGate } from './audio.js';
 import { FaceEditor } from './editor.js';
 import { autoPatches } from './faces.js';
-import { drawOverlay } from './overlay.js';
+import { drawOverlay, drawBody } from './overlay.js';
+import { ArmFilter } from './arms.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -19,6 +20,7 @@ class App {
     this.stage.scene.add(this.avatar.root);
     this.tracker = new FaceTracker($('video'));
     this.filter = new PoseFilter();
+    this.armFilter = new ArmFilter();
     this.mic = new Mic();
     this.gate = new MouthGate();
     this.faceGate = new FaceMouthGate();
@@ -36,11 +38,13 @@ class App {
     this.setupInput();
     this.status('Ready. Open “Face tracking” and press Start webcam.', 'warn');
 
-    this.last = performance.now();
+    this.last = this.lastRender = performance.now();
+    this.renderCount = 0; this.renderFps = 0; this.fpsT = this.last;
+    this.applyPerf();
     this.stage.renderer.setAnimationLoop(() => this.frame());
 
     // Load the tracking model in the background so the page appears immediately.
-    this.trackerReady = this.tracker.init().catch((e) => { console.error(e); this.status(`Face tracking failed to load: ${e.message}`, 'err'); throw e; });
+    this.trackerReady = this.tracker.init().then(() => this.applyArms()).catch((e) => { console.error(e); this.status(`Face tracking failed to load: ${e.message}`, 'err'); throw e; });
     // Turn the webcam/mic back on if they were on last time.
     if (this.settings.tracking.autoStart || new URLSearchParams(location.search).has('autostart')) this.startCamera();
     if (this.settings.audio.autoStart) this.startMic();
@@ -48,13 +52,25 @@ class App {
 
   frame() {
     const now = performance.now();
+    // Tracking runs every display frame, so no webcam frames are missed even when rendering is capped.
+    if (this.tracker.running && this.tracker.poll()) this.freshTrack = true;
+    const cap = this.settings.perf.maxFps;
+    if (cap) {
+      const interval = 1000 / cap, elapsed = now - this.lastRender;
+      if (elapsed < interval - 0.5) return;
+      this.lastRender = now - (elapsed % interval);   // keeps an even cadence on 120/144 Hz screens
+    }
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
-    const fresh = this.tracker.running && this.tracker.poll();
+    const fresh = this.freshTrack;
+    this.freshTrack = false;
     let pose = this.filter.update(this.tracker.running ? this.tracker.raw : null, this.settings, dt, now, this.tracker.seq);
+    pose.arms = this.armFilter.update(this.tracker.running ? this.tracker.poseImage : null, this.tracker.poseWorld, this.settings, dt);
     if (this.tracker.running) {
       const seen = !!this.tracker.raw;
-      const msg = seen ? `Tracking · ${this.tracker.fps.toFixed(0)} fps`
+      const armsTxt = this.settings.arms.enabled
+        ? ` · arms: ${[pose.arms.left.seen && 'L', pose.arms.right.seen && 'R'].filter(Boolean).join(' ') || 'out of view'}` : '';
+      const msg = seen ? `Tracking · ${this.tracker.fps.toFixed(0)} fps${armsTxt}`
         : pose.lost ? 'Face lost: holding the last pose until it comes back' : 'No face found. Check lighting and look at the camera.';
       this.status(msg, seen ? 'ok' : 'warn', true);
       if (fresh) this.drawPreview(pose);
@@ -64,6 +80,45 @@ class App {
     if (forced) pose = { ...pose, blinkR: forced.eyeR, blinkL: forced.eyeL, mouthLevel: forced.mouth, talk: 0 };
     this.avatar.update(pose, this.settings);
     this.stage.render();
+    this.countFps(now);
+  }
+
+  countFps(now) {
+    this.renderCount++;
+    if (now - this.fpsT < 500) return;
+    this.renderFps = (this.renderCount * 1000) / (now - this.fpsT);
+    this.renderCount = 0; this.fpsT = now;
+    const el = $('fps');
+    if (!this.settings.perf.showFps) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    const t = this.tracker, cam = t.cameraInfo;
+    const parts = [`Render <b>${this.renderFps.toFixed(0)}</b> fps`];
+    if (t.running) {
+      parts.push(`Tracking <b>${t.fps.toFixed(0)}</b> fps`);
+      if (cam) parts.push(`Webcam ${cam.width}×${cam.height} @ ${Math.round(cam.fps)}`);
+      parts.push(`Face ${t.faceMs.toFixed(1)} ms` + (t.pose ? ` · Body ${t.poseMs.toFixed(1)} ms` : ''));
+    }
+    el.innerHTML = parts.join('<span class="sep">|</span>');
+  }
+
+  /** Apply the Performance settings that don't need a restart. */
+  applyPerf() {
+    const p = this.settings.perf;
+    this.stage.setRenderScale(p.renderScale);
+    this.tracker.bodyEvery = Math.max(1, p.bodyEvery | 0);
+    if (!p.showFps) $('fps').style.display = 'none';
+  }
+
+  /** One click: the cheap options for slower PCs. */
+  fastPreset() {
+    const s = this.settings;
+    Object.assign(s.perf, { bodyEvery: 2, renderScale: 0.75, shadowSize: 1024, showFps: true });
+    s.arms.quality = 'lite';
+    s.lighting.shadows = false;
+    s.tracking.overlay = s.tracking.overlay === 'mesh' ? 'contours' : s.tracking.overlay;
+    this.applyPerf(); this.applyLighting(); this.applyArms(); this.save();
+    for (const c of this.gui.controllersRecursive()) c.updateDisplay();
+    this.toast('Fast preset applied: Lite body tracker, body every 2nd frame, 75% resolution, no shadows');
   }
 
   // ---------------------------------------------------------------- model / scene
@@ -123,7 +178,12 @@ class App {
     try {
       this.status('Starting webcam…', 'warn');
       await this.trackerReady;
-      await this.tracker.start(this.settings.tracking.deviceId);
+      const p = this.settings.perf;
+      await this.tracker.start(this.settings.tracking.deviceId, { fps: p.cameraFps, res: p.cameraRes });
+      const cam = this.tracker.cameraInfo;
+      if (cam && p.cameraFps > 30 && cam.fps && cam.fps < p.cameraFps - 1) {
+        this.toast(`Your webcam is running at ${Math.round(cam.fps)} fps. It doesn't offer ${p.cameraFps} fps at this resolution`);
+      }
       this.camButton.name('■ Stop webcam');
       this.settings.tracking.autoStart = true; this.save();
       this.applyScene();
@@ -140,6 +200,7 @@ class App {
   stopCamera() {
     this.tracker.stop();
     this.filter.reset();
+    this.armFilter.reset();
     this.settings.tracking.autoStart = false; this.save();
     this.camButton.name('▶ Start webcam');
     this.applyScene();
@@ -209,12 +270,29 @@ class App {
     if (label !== this._micLabel) { $('mic-state').textContent = label; this._micLabel = label; }
   }
 
+  /** Load / unload the body tracker to match the arm settings. */
+  async applyArms() {
+    const a = this.settings.arms;
+    try {
+      if (a.enabled) this.status(`Loading arm tracking (${a.quality})…`, 'warn');
+      await this.tracker.setPose(a.enabled ? a.quality : null);
+      if (!a.enabled) this.armFilter.reset();
+      if (a.enabled && !this.tracker.running) this.status('Ready. Open “Face tracking” and press Start webcam.', 'warn');
+    } catch (e) {
+      console.error(e);
+      this.toast(`Arm tracking failed to load: ${e.message}`, true);
+    }
+  }
+
   drawPreview(pose) {
     const tr = this.settings.tracking;
     if (!tr.showPreview) return;
     const t = this.tracker;
     const lost = !t.landmarks;
     drawOverlay($('overlay'), t.video, lost ? t.lastLandmarks : t.landmarks, { style: tr.overlay, lost });
+    if (this.settings.arms.enabled && tr.overlay !== 'off') {
+      drawBody($('overlay'), t.poseImage, { minVisibility: this.settings.arms.minVisibility, arms: pose.arms, mirror: tr.mirror });
+    }
     const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
     const tag = $('preview-tag');
     const text = !lost

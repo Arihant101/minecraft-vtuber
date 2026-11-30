@@ -34,6 +34,8 @@
     #status.ok .dot { background: #3ddc84; } #status.warn .dot { background: #f2c57c; } #status.err .dot { background: #ff5d6c; }
     #toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 14px; border-radius: 6px; background: #000c; opacity: 0; transition: opacity .25s; pointer-events: none; }
     #toast.show { opacity: 1; }
+    #fps { top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 6px; background: #000a; font: 12px/1.3 ui-monospace, Consolas, monospace; display: none; white-space: nowrap; }
+    #fps b { color: #7fd4c4; font-weight: 600; } #fps .sep { color: #555c6e; margin: 0 7px; }
     #drop { inset: 0; display: none; place-items: center; background: #0d2a26cc; border: 3px dashed #7fd4c4; font-size: 22px; z-index: 20; }
     #drop.show { display: grid; }
     #mic { left: 12px; top: 48px; width: 230px; padding: 7px 10px 8px; border-radius: 6px; background: #000a; font-size: 11px; display: none; }
@@ -73,6 +75,7 @@
     <div class="meter" data-m="face" title="Mouth openness from face tracking"><span>🙂</span><div class="bar"><div class="fill"></div><div class="tick quiet"></div><div class="tick loud"></div></div></div>
   </div>
   <div id="preview" class="hud"><video id="video" playsinline muted></video><canvas id="overlay"></canvas><span class="tag" id="preview-tag">webcam</span></div>
+  <div id="fps" class="hud"></div>
   <div id="toast" class="hud"></div>
   <div id="drop" class="hud">Drop your Minecraft skin PNG</div>
   <input id="file-skin" type="file" accept="image/png" hidden>

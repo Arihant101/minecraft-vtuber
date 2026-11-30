@@ -21,6 +21,8 @@ export const DEFAULTS = () => ({
     roughness: 0.85,
     showLegs: true,
     scale: 1.0,
+    elbows: true,            // bendable arms
+    elbowRow: 5,             // arm pixel row (0 = shoulder top) that stretches at the elbow
   },
   face: {
     patches: null,           // { neutral, blink, mouthQuiet, mouthLoud }: 64 entries of null | '#rrggbb'
@@ -57,10 +59,31 @@ export const DEFAULTS = () => ({
     autoStart: false,
     neutral: { yaw: 0, pitch: 0, roll: 0, x: 0, y: 0 },
   },
+  arms: {
+    enabled: true,
+    quality: 'lite',         // lite | full (more accurate, slower)
+    aim: 'wrist',            // without elbows: wrist | elbow, what the whole block arm points at
+    depth: 0.6,              // how much forward/back reach to use (depth is the noisiest axis)
+    handTwist: true,         // rotate the arm block with your hand
+    twistAmount: 1.0,
+    twistOffset: 0,          // degrees, fine-tunes which way the palm (inner arm face) points
+    smoothing: 0.55,
+    minVisibility: 0.6,      // below this an arm counts as out of view -> idle pose
+  },
+  perf: {
+    cameraFps: 30,           // requested webcam frame rate: 30 | 60
+    cameraRes: '480p',       // 480p | 720p
+    bodyEvery: 1,            // run body (arm) tracking on every Nth video frame
+    renderScale: 1,          // 0.25..1 of the screen's pixel density (capped at 2x)
+    maxFps: 0,               // render frame cap, 0 = match the display
+    shadowSize: 2048,        // shadow map resolution
+    showFps: false,
+  },
   animation: {
     breathing: 1.0,
     idleSway: 1.0,
     talkBob: 1.0,
+    elbowBend: 10,           // degrees of elbow bend when the arms aren't tracked
   },
   lighting: {
     exposure: 1.0,

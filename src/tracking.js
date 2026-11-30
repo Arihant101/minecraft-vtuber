@@ -1,10 +1,13 @@
 // Webcam + MediaPipe Face Landmarker -> raw head pose & expression values.
-import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import * as THREE from 'three';
 
 const WASM = '/node_modules/@mediapipe/tasks-vision/wasm';
 const LOCAL_MODEL = '/models/face_landmarker.task';
 const REMOTE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const POSE_LOCAL = (q) => `/models/pose_landmarker_${q}.task`;
+const POSE_REMOTE = (q) => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${q}/float16/1/pose_landmarker_${q}.task`;
+const exists = (url) => fetch(url, { method: 'HEAD' }).then((r) => r.ok).catch(() => false);
 
 export class FaceTracker {
   constructor(video) {
@@ -16,6 +19,12 @@ export class FaceTracker {
     this.landmarks = null;    // latest face landmarks (normalised image coords)
     this.lastLandmarks = null;
     this.seq = 0;             // increments for every processed video frame
+    this.bodyEvery = 1;       // run the body tracker every Nth frame
+    this.faceMs = 0; this.poseMs = 0;   // smoothed cost of each tracker, milliseconds
+    this.pose = null;         // body pose landmarker (arms), created on demand
+    this.poseQuality = null;
+    this.poseImage = null;    // latest pose landmarks, normalised image coords (+ visibility)
+    this.poseWorld = null;    // latest pose landmarks, metres, hip-centred
     this.lastSeen = 0;
     this.fps = 0;
     this._frames = 0; this._fpsT = performance.now();
@@ -27,7 +36,7 @@ export class FaceTracker {
   }
 
   async init() {
-    const fileset = await FilesetResolver.forVisionTasks(WASM);
+    const fileset = (this.fileset = await FilesetResolver.forVisionTasks(WASM));
     const opts = (path, delegate) => ({
       baseOptions: { modelAssetPath: path, delegate },
       runningMode: 'VIDEO',
@@ -48,14 +57,51 @@ export class FaceTracker {
     }
   }
 
-  async start(deviceId) {
+  /** Turn body/arm tracking on (quality: 'lite' | 'full') or off (null). */
+  async setPose(quality) {
+    if (quality === this.poseQuality) return;
+    this.pose?.close();
+    this.pose = null;
+    this.poseQuality = quality;
+    this.poseImage = this.poseWorld = null;
+    if (!quality) return;
+    const model = (await exists(POSE_LOCAL(quality))) ? POSE_LOCAL(quality) : POSE_REMOTE(quality);
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: model, delegate },
+      runningMode: 'VIDEO',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    let pose;
+    try { pose = await PoseLandmarker.createFromOptions(this.fileset, opts('GPU')); }
+    catch (e) { console.warn('Pose GPU delegate failed, using CPU', e); pose = await PoseLandmarker.createFromOptions(this.fileset, opts('CPU')); }
+    if (this.poseQuality === quality) this.pose = pose; else pose.close();   // switched again while loading
+  }
+
+  /** opts: { fps: 30 | 60, res: '480p' | '720p' } */
+  async start(deviceId, opts = {}) {
     this.stop();
+    const [w, h] = opts.res === '720p' ? [1280, 720] : [640, 480];
     this.stream = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+      video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: opts.fps || 30 } },
       audio: false,
     });
     this.video.srcObject = this.stream;
     await this.video.play();
+    // A live video's currentTime keeps advancing between frames, so it can't tell us
+    // when a *new* webcam frame arrived. requestVideoFrameCallback can.
+    this.newFrame = false;
+    if ('requestVideoFrameCallback' in this.video) {
+      const stream = this.stream;
+      const onFrame = () => {
+        if (this.stream !== stream) return;           // camera restarted/stopped
+        this.newFrame = true;
+        this.video.requestVideoFrameCallback(onFrame);
+      };
+      this.video.requestVideoFrameCallback(onFrame);
+    }
     this._frames = 0; this._fpsT = performance.now();
   }
 
@@ -65,9 +111,16 @@ export class FaceTracker {
     this.video.srcObject = null;
     this.raw = null;
     this.landmarks = this.lastLandmarks = null;
+    this.poseImage = this.poseWorld = null;
   }
 
   get running() { return !!this.stream; }
+
+  /** What the webcam actually delivers (it may ignore what we asked for). */
+  get cameraInfo() {
+    const s = this.stream?.getVideoTracks()[0]?.getSettings();
+    return s ? { fps: s.frameRate, width: s.width, height: s.height } : null;
+  }
 
   static async cameras() {
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -77,9 +130,26 @@ export class FaceTracker {
   /** Call every animation frame. Returns true when a new measurement arrived. */
   poll() {
     const v = this.video;
-    if (!this.landmarker || !this.stream || v.readyState < 2 || v.currentTime === this.lastVideoTime) return false;
-    this.lastVideoTime = v.currentTime;
-    const res = this.landmarker.detectForVideo(v, performance.now());
+    if (!this.landmarker || !this.stream || v.readyState < 2) return false;
+    if ('requestVideoFrameCallback' in v) {
+      if (!this.newFrame) return false;              // no new webcam frame since last time
+      this.newFrame = false;
+    } else {
+      if (v.currentTime === this.lastVideoTime) return false;
+      this.lastVideoTime = v.currentTime;
+    }
+    const ts = performance.now();
+    const res = this.landmarker.detectForVideo(v, ts);
+    const tFace = performance.now();
+    this._poseTick = (this._poseTick || 0) + 1;
+    if (this.pose && this._poseTick >= this.bodyEvery) {
+      this._poseTick = 0;
+      const pr = this.pose.detectForVideo(v, ts);
+      this.poseImage = pr.landmarks?.[0] ?? null;
+      this.poseWorld = pr.worldLandmarks?.[0] ?? null;
+      this.poseMs += (performance.now() - tFace - this.poseMs) * 0.1;
+    }
+    this.faceMs += (tFace - ts - this.faceMs) * 0.1;
     this._frames++;
     const now = performance.now();
     if (now - this._fpsT > 1000) { this.fps = (this._frames * 1000) / (now - this._fpsT); this._frames = 0; this._fpsT = now; }

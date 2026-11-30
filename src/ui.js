@@ -26,6 +26,8 @@ export function buildGui(app) {
   fModel.add(s.model, 'shading', { 'Lit': 'lit', 'Unlit (flat colours)': 'unlit' }).name('Shading').onChange(rebuild);
   fModel.add(s.model, 'roughness', 0, 1, 0.01).name('Surface roughness').onChange(rebuild);
   fModel.add(s.model, 'showLegs').name('Show legs').onChange(rebuild);
+  fModel.add(s.model, 'elbows').name('Bendable elbows').onChange(rebuild);
+  fModel.add(s.model, 'elbowRow', 1, 10, 1).name('Elbow joint row (0 = shoulder)').onChange(rebuild);
   fModel.add(s.model, 'scale', 0.3, 3, 0.01).name('Model scale').onChange(rebuild);
 
   // ---- Faces
@@ -71,11 +73,26 @@ export function buildGui(app) {
   fTrack.add(s.tracking, 'blinkThreshold', 0.1, 0.9, 0.01).name('Blink threshold').onChange(save);
   fTrack.add(s.tracking, 'winks').name('Separate eyes (winks)').onChange(save);
 
+  // ---- Arms
+  const fArms = gui.addFolder('Arm & hand tracking');
+  const reArms = () => { save(); app.applyArms(); };
+  fArms.add(s.arms, 'enabled').name('Track arms').onChange(reArms);
+  fArms.add(s.arms, 'quality', { 'Lite (fast)': 'lite', 'Full (more accurate)': 'full' }).name('Body tracker').onChange(reArms);
+  fArms.add(s.arms, 'aim', { 'Shoulder → wrist': 'wrist', 'Shoulder → elbow': 'elbow' }).name('No elbows: arm points at').onChange(save);
+  fArms.add(s.arms, 'handTwist').name('Hand rotation twists arm').onChange(save);
+  fArms.add(s.arms, 'twistAmount', 0, 1.5, 0.05).name('Twist amount').onChange(save);
+  fArms.add(s.arms, 'twistOffset', -180, 180, 5).name('Hand twist offset (°)').onChange(save);
+  fArms.add(s.arms, 'depth', 0, 1.5, 0.05).name('Forward/back reach').onChange(save);
+  fArms.add(s.arms, 'smoothing', 0, 0.95, 0.01).name('Arm smoothing').onChange(save);
+  fArms.add(s.arms, 'minVisibility', 0.2, 0.95, 0.01).name('Visibility needed').onChange(save);
+  fArms.close();
+
   // ---- Animation
   const fAnim = gui.addFolder('Idle animation');
   fAnim.add(s.animation, 'breathing', 0, 3, 0.05).name('Breathing').onChange(save);
   fAnim.add(s.animation, 'idleSway', 0, 3, 0.05).name('Arm sway').onChange(save);
   fAnim.add(s.animation, 'talkBob', 0, 3, 0.05).name('Talking head bob').onChange(save);
+  fAnim.add(s.animation, 'elbowBend', 0, 120, 1).name('Resting elbow bend (°)').onChange(save);
   fAnim.close();
 
   // ---- Lighting
@@ -128,6 +145,20 @@ export function buildGui(app) {
   fScene.add({ v: () => app.setView('full') }, 'v').name('📷 Full body');
   fScene.add(s.scene, 'lockCamera').name('Lock camera (no drag)').onChange(rescene);
   fScene.close();
+
+  // ---- Performance
+  const fPerf = gui.addFolder('Performance');
+  const restartCam = () => { save(); if (app.tracker.running) app.startCamera(); };
+  const perf = () => { app.applyPerf(); save(); };
+  fPerf.add(s.perf, 'showFps').name('Show FPS counter').onChange(perf);
+  fPerf.add({ go: () => app.fastPreset() }, 'go').name('⚡ Fast preset (slower PCs)');
+  fPerf.add(s.perf, 'cameraFps', { '30 fps': 30, '60 fps (if your webcam supports it)': 60 }).name('Webcam frame rate').onChange(restartCam);
+  fPerf.add(s.perf, 'cameraRes', { '640×480 (faster)': '480p', '1280×720': '720p' }).name('Webcam resolution').onChange(restartCam);
+  fPerf.add(s.perf, 'bodyEvery', { 'Every frame': 1, 'Every 2nd frame': 2, 'Every 3rd frame': 3 }).name('Arm tracking runs').onChange(perf);
+  fPerf.add(s.perf, 'renderScale', 0.25, 1, 0.05).name('Render resolution').onChange(perf);
+  fPerf.add(s.perf, 'maxFps', { 'Match display': 0, '60 fps': 60, '30 fps': 30 }).name('Max render FPS').onChange(perf);
+  fPerf.add(s.perf, 'shadowSize', { 'Low (512)': 512, 'Medium (1024)': 1024, 'High (2048)': 2048, 'Ultra (4096)': 4096 }).name('Shadow quality').onChange(relight);
+  fPerf.close();
 
   // ---- Presets
   const fPre = gui.addFolder('Save / load settings');
