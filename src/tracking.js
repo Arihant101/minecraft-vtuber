@@ -90,11 +90,16 @@ export class FaceTracker {
     });
     this.video.srcObject = this.stream;
     await this.video.play();
+    // Windows (or another app) can switch the camera off under us, e.g. when a fullscreen
+    // game takes over. Report it so the app can reconnect. (Our own stop() doesn't fire this.)
+    const stream = this.stream;
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (this.stream === stream) this.onEnded?.(); });
+    // Browsers may pause a video nobody can see; the tracker still needs its frames.
+    this.video.onpause = () => { if (this.stream === stream) this.video.play().catch(() => {}); };
     // A live video's currentTime keeps advancing between frames, so it can't tell us
     // when a *new* webcam frame arrived. requestVideoFrameCallback can.
     this.newFrame = false;
     if ('requestVideoFrameCallback' in this.video) {
-      const stream = this.stream;
       const onFrame = () => {
         if (this.stream !== stream) return;           // camera restarted/stopped
         this.newFrame = true;

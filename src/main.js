@@ -34,6 +34,7 @@ class App {
     this.avatar = new Avatar();
     this.stage.scene.add(this.avatar.root);
     this.tracker = new FaceTracker($('video'));
+    this.tracker.onEnded = () => this.reconnectCamera();
     this.filter = new PoseFilter();
     this.armFilter = new ArmFilter();
     this.mic = new Mic();
@@ -380,11 +381,26 @@ class App {
       const opts = { 'Default camera': '' };
       cams.forEach((c, i) => { opts[c.label || `Camera ${i + 1}`] = c.deviceId; });
       this.deviceCtrl.options(opts);
+      return true;
     } catch (e) {
       console.error(e);
       const msg = e.name === 'NotAllowedError' ? 'Webcam permission was denied. Allow camera access in the address bar.' : `Webcam error: ${e.message}`;
       this.status(msg, 'err');
+      return false;
     }
+  }
+  /** The camera was switched off from outside (Windows, another app): keep trying to get it back. */
+  async reconnectCamera() {
+    if (this.reconnecting) return;
+    this.reconnecting = true;
+    this.tracker.stop();
+    this.toast('The webcam was switched off by Windows or another app. Reconnecting…', true);
+    while (this.settings.tracking.autoStart && !this.tracker.running) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (!this.settings.tracking.autoStart || this.tracker.running) break;   // stopped or restarted by hand
+      if (await this.startCamera()) { this.toast('Webcam reconnected'); break; }
+    }
+    this.reconnecting = false;
   }
   stopCamera() {
     this.tracker.stop();

@@ -8,6 +8,19 @@ const FEATURES = [
   F.FACE_LANDMARKS_LEFT_EYEBROW, F.FACE_LANDMARKS_RIGHT_EYEBROW,
 ];
 const IRISES = [F.FACE_LANDMARKS_LEFT_IRIS, F.FACE_LANDMARKS_RIGHT_IRIS];
+// Every landmark on the face outline, lips, eyes, brows and irises (each once).
+const OUTLINE_POINTS = [...new Set([...FEATURES, ...IRISES].flatMap((c) => c.flatMap(({ start, end }) => [start, end])))];
+
+function dots(ctx, lm, indices, w, h, r) {
+  ctx.beginPath();
+  for (const i of indices) {
+    const p = lm[i];
+    if (!p) continue;
+    ctx.moveTo(p.x * w + r, p.y * h);
+    ctx.arc(p.x * w, p.y * h, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
 
 function lines(ctx, lm, conns, w, h) {
   ctx.beginPath();
@@ -71,8 +84,12 @@ export function drawOverlay(canvas, video, landmarks, { style, lost }) {
   if (style === 'points') {
     ctx.fillStyle = main;
     for (const p of landmarks) ctx.fillRect(p.x * w - lw / 2, p.y * h - lw / 2, lw * 1.2, lw * 1.2);
+  } else if (style === 'contours') {
+    // White dots along the outline (orange while the face is lost and the pose is held).
+    ctx.fillStyle = lost ? 'rgba(255,170,80,0.9)' : 'rgba(255,255,255,0.95)';
+    dots(ctx, landmarks, OUTLINE_POINTS, w, h, lw * 1.1);
   } else {
-    if (style === 'mesh') { ctx.strokeStyle = faint; ctx.lineWidth = lw * 0.6; lines(ctx, landmarks, F.FACE_LANDMARKS_TESSELATION, w, h); }
+    ctx.strokeStyle = faint; ctx.lineWidth = lw * 0.6; lines(ctx, landmarks, F.FACE_LANDMARKS_TESSELATION, w, h);
     ctx.strokeStyle = main; ctx.lineWidth = lw * 1.6;
     for (const c of FEATURES) lines(ctx, landmarks, c, w, h);
     ctx.strokeStyle = lost ? main : '#f2c57c';
