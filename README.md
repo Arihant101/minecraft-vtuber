@@ -3,7 +3,8 @@
 Webcam face and arm tracking that drives a 3D voxel model built from any Minecraft skin.
 
 ## Images
-<img width="920" height="802" alt="image" src="https://github.com/user-attachments/assets/fd60c484-dc3f-41b7-8514-1bd04814c425" />
+<img width="920" height="802" alt="image" src="https://github.com/user-attachments/assets/fd60c484-dc3f-41b7-8514-1bd04814c425" /><img width="329" height="1362" alt="image" src="https://github.com/user-attachments/assets/55d8f3fe-2c9b-4a91-b4f8-d74e1b418e90" />
+
 
 ## Installation
 
