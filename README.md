@@ -1,4 +1,4 @@
-# Minecraft VTuber
+# Minecraft VTuber Engine
 
 Webcam face tracking that drives a 3D voxel model built from any Minecraft skin.
 
