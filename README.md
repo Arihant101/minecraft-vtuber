@@ -65,6 +65,7 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 
 ## Using it
 - **Skin:** drag a skin PNG onto the page, use *Upload skin PNG*, or type a username and click *Load skin from username*. 64×64, legacy 64×32 and HD skins all work. Slim arms are detected automatically.
+- **Cape:** *Cape → Choose cape…* opens a menu of the official capes (Migrator, Vanilla, MINECON, Mojang and more) with previews and a search box. *Upload cape PNG…* uses your own: 64×32 (vanilla layout) and HD multiples, 46×22 (OptiFine) and 22×17 all work. *Hang angle* and *Swing* control how the cape sits and how much it swings when you turn. Official capes are bundled in `assets/capes/` (refresh them with `npm run fetch-capes`, or the *Fetch capes* GitHub Action). When the local server is running it also offers newer capes from MineSkin's catalog, downloading them from Mojang once and caching them in `data/capes/`.
 - **Tracking:** *Face tracking → Start webcam*, look straight at the camera, then click *Calibrate* (or press **C**). The webcam preview shows what the tracker sees: white dots along your face outline, eyes, brows and lips, and a red arrow for head direction. The dots turn orange while the face is lost.
 - **Arms & hands:** the arms have a fake elbow (*Model → Bendable elbows*). One pixel row of the arm stretches over the bend, and *Elbow joint row* picks which row. Body tracking aims the upper arm from your shoulder to your elbow and bends the forearm toward your wrist. Rotating your hand twists the forearm. With elbows off, the whole arm is one rigid block pointing at your wrist. When an arm leaves the frame it eases back to its idle pose, so sit far enough back that your arms are visible if you want to use them. Tracked arms are drawn in blue on the webcam preview.
 - **Losing the face** (for example, turning too far): the model holds its last pose until tracking comes back, then turns smoothly back. One-frame tracking glitches are ignored, and *Max head turn speed* limits how fast the head can move. Set *Face lost: re-centre after* if you'd rather it drift back to centre after some seconds.
@@ -77,6 +78,9 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 - **H** hides all UI. Drag to orbit, scroll to zoom, right-drag to pan.
 
 ## Streaming with OBS
+### From the website (no install)
+Open the site on your PC, then *OBS (Browser Source) → 📋 Copy overlay URL* and paste it into an OBS Browser Source. The URL has a private key just for your browser and stays the same every time. The page and OBS talk directly over WebRTC on your own PC; PeerJS's free public server only introduces them. Keep the control page open while streaming. *New link* makes a fresh URL if yours ever leaks. Phones don't get an OBS link.
+
 
 ### Browser Source (recommended)
 The app has two pages that stay in sync through the local server:
@@ -110,6 +114,8 @@ The webcam and mic turn back on automatically if they were on last time. Use *Sa
 - `src/tracking.js`: webcam, MediaPipe Face Landmarker and Pose Landmarker, plus head-pose smoothing
 - `src/arms.js`: body landmarks to arm rotations (upper arm, elbow hinge, hand twist)
 - `src/skin.js`: skin loading, legacy conversion, slim detection and the built-in placeholder skin
+- `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the list of official capes
+- `assets/capes/`: the official cape textures and `index.json`, made by `scripts/fetch-capes.js`
 - `src/scene.js`: renderer, camera, background and lights
 - `src/background.js`: background image/video, stored in IndexedDB
 - `src/sync.js`: shared state and the live link between the control page and OBS overlays
