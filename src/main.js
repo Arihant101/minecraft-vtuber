@@ -13,7 +13,7 @@ import { ArmFilter } from './arms.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { prepareSkin, loadImage } from './skin.js';
-import { capeFromFile, capeFromHash, capeFromDataURL, storeCape, storedCape } from './cape.js';
+import { capeFromFile, capeFromEntry, capeFromDataURL, storeCape, storedCape } from './cape.js';
 import { CapePicker } from './capepicker.js';
 
 const $ = (id) => document.getElementById(id);
@@ -338,7 +338,7 @@ class App {
     try { this.setCape(await capeFromFile(file), 'custom', file.name.replace(/\.png$/i, '')); } catch (e) { this.toast(e.message, true); }
   }
   async useOfficialCape(entry) {
-    try { this.setCape(await capeFromHash(entry.hash), entry.hash, entry.name); }
+    try { this.setCape(await capeFromEntry(entry), entry.hash, entry.name); }
     catch { this.toast(`Couldn't download the ${entry.name} cape. Is this PC online?`, true); }
   }
 

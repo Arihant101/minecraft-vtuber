@@ -1,6 +1,6 @@
 // Cape selection menu: a grid of every official cape (with previews), plus
 // "No cape" and "Upload your own". Capes that can't be downloaded are hidden.
-import { fetchCapeCatalog, drawCapeThumb } from './cape.js';
+import { fetchCapeCatalog, drawCapeThumb, capeUrl } from './cape.js';
 import { loadImage } from './skin.js';
 
 export class CapePicker {
@@ -53,12 +53,12 @@ export class CapePicker {
       const b = this.tile(entry.name, entry.group || '', () => this.app.useOfficialCape(entry), entry.hash);
       b.disabled = true;
       try {
-        drawCapeThumb(await loadImage(`/api/cape/${entry.hash}`), b.querySelector('canvas'));
+        drawCapeThumb(await loadImage(capeUrl(entry)), b.querySelector('canvas'));
         b.disabled = false; ok++;
       } catch { b.remove(); failed++; }   // wrong/retired hash or offline
     }));
     this.statusEl.textContent = ok
-      ? `${ok} official capes${failed ? ` (${failed} couldn't be downloaded)` : ''}. Official capes are fetched from Mojang's servers and cached.`
+      ? `${ok} official capes${failed ? ` (${failed} couldn't be downloaded)` : ''}.`
       : 'Could not download any capes. Is this PC online? You can still upload your own.';
     this.refresh();
   }

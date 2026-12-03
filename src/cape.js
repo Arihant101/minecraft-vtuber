@@ -32,19 +32,31 @@ export async function capeFromFile(file) {
   try { return prepareCape(await loadImage(url)); } finally { URL.revokeObjectURL(url); }
 }
 
-export async function capeFromHash(hash) {
-  return prepareCape(await loadImage(`/api/cape/${hash}`));
+/** Where an official cape's texture lives: bundled in assets/, or via the local server. */
+export const capeUrl = (entry) => (entry.file ? `/assets/capes/${entry.file}` : `/api/cape/${entry.hash}`);
+
+export async function capeFromEntry(entry) {
+  return prepareCape(await loadImage(capeUrl(entry)));
 }
 
 export async function capeFromDataURL(url) {
   try { return prepareCape(await loadImage(url)); } catch { return null; }
 }
 
-/** Official cape list from the server: [{ name, group, hash }] */
+const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+/**
+ * Official cape list: [{ name, group, hash, file? }]. The capes bundled in assets/capes/
+ * come first (they work anywhere, even without the local server); the server adds
+ * any newer capes it knows about.
+ */
 export async function fetchCapeCatalog() {
-  const r = await fetch('/api/capes');
-  if (!r.ok) throw new Error(`Could not load the cape list (${r.status})`);
-  return (await r.json()).capes;
+  const [bundled, server] = await Promise.all([getJson('/assets/capes/index.json'), getJson('/api/capes')]);
+  const list = [...(bundled?.capes ?? [])];
+  const seen = new Set(list.flatMap((c) => [c.hash, c.name.toLowerCase()]));
+  for (const c of server?.capes ?? []) if (!seen.has(c.hash) && !seen.has(c.name.toLowerCase())) list.push(c);
+  if (!list.length) throw new Error('Could not load the cape list');
+  return list;
 }
 
 export function storeCape(dataURL) {
