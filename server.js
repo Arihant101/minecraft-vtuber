@@ -7,6 +7,7 @@
 // The webcam API only works on https:// or http://localhost, so the page has to be
 // served, not opened as a file.
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
@@ -82,6 +83,74 @@ function handleBackground(req, res) {
   send(res, 405, 'Method not allowed');
 }
 
+// ---- Capes ------------------------------------------------------------------------
+// Official cape textures live on textures.minecraft.net, which sends no CORS headers,
+// so the server fetches them (once) and caches them in data/capes/.
+const CAPE_DIR = path.join(DATA, 'capes');
+const CAPE_LIST = path.join(ROOT, 'src', 'capes.json');
+const CATALOG_CACHE = path.join(CAPE_DIR, 'catalog.json');
+const CATALOG_MAX_AGE = 24 * 3600e3;
+fs.mkdirSync(CAPE_DIR, { recursive: true });
+
+function httpsGet(url, headers = {}, redirects = 2) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'minecraft-vtuber', ...headers }, timeout: 10000 }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
+        res.resume();
+        return resolve(httpsGet(new URL(res.headers.location, url).href, headers, redirects - 1));
+      }
+      const chunks = []; let size = 0;
+      res.on('data', (c) => { size += c.length; if (size > 2e6) req.destroy(new Error('Response too large')); else chunks.push(c); });
+      res.on('end', () => resolve({ status: res.statusCode, type: String(res.headers['content-type'] || ''), body: Buffer.concat(chunks) }));
+    });
+    req.on('timeout', () => req.destroy(new Error('Timed out')));
+    req.on('error', reject);
+  });
+}
+
+const HASH_RE = /^[0-9a-f]{32,64}$/;
+const capeFetches = new Map();   // hash -> in-flight download, so parallel requests share one
+async function handleCape(res, hash) {
+  if (!HASH_RE.test(hash)) return send(res, 400, 'Bad cape id');
+  const file = path.join(CAPE_DIR, `${hash}.png`);
+  if (!fs.existsSync(file)) {
+    if (!capeFetches.has(hash)) {
+      capeFetches.set(hash, httpsGet(`https://textures.minecraft.net/texture/${hash}`).then((r) => {
+        // PNG signature check: never cache anything that isn't an image.
+        if (r.status !== 200 || r.body.subarray(0, 4).toString('hex') !== '89504e47') throw new Error(`HTTP ${r.status}`);
+        fs.writeFileSync(file, r.body);
+      }).finally(() => capeFetches.delete(hash)));
+    }
+    try { await capeFetches.get(hash); } catch (e) { return send(res, 502, `Cape unavailable: ${e.message}`); }
+  }
+  res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=604800' });
+  fs.createReadStream(file).pipe(res);
+}
+
+/** Built-in list + MineSkin's live list of known capes (cached for a day). */
+async function capeCatalog() {
+  const builtin = JSON.parse(fs.readFileSync(CAPE_LIST, 'utf8')).capes;
+  let live = null;
+  try {
+    const cached = JSON.parse(fs.readFileSync(CATALOG_CACHE, 'utf8'));
+    if (Date.now() - cached.fetched < CATALOG_MAX_AGE) live = cached.capes;
+  } catch {}
+  if (!live) {
+    try {
+      const r = await httpsGet('https://api.mineskin.org/v2/capes', { Accept: 'application/json' });
+      const json = JSON.parse(r.body.toString('utf8'));
+      live = (json.capes || []).map((c) => ({ name: String(c.alias || ''), hash: String(c.url || '').split('/').pop() }))
+        .filter((c) => c.name && HASH_RE.test(c.hash));
+      fs.writeFileSync(CATALOG_CACHE, JSON.stringify({ fetched: Date.now(), capes: live }));
+    } catch { live = []; }   // offline: the built-in list still works
+  }
+  const seen = new Set(builtin.map((c) => c.hash));
+  const names = new Set(builtin.map((c) => c.name.toLowerCase().replace(/[^a-z0-9]/g, '')));
+  const extra = live.filter((c) => !seen.has(c.hash) && !names.has(c.name.toLowerCase().replace(/[^a-z0-9]/g, '')))
+    .map((c) => ({ ...c, group: 'More' }));
+  return [...builtin, ...extra];
+}
+
 const server = http.createServer((req, res) => {
   let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   // Writes only from our own pages (blocks other websites from changing your setup).
@@ -91,6 +160,12 @@ const server = http.createServer((req, res) => {
     return serveFile(res, STATE_FILE, 'application/json');
   }
   if (urlPath === '/api/background') return handleBackground(req, res);
+  if (urlPath === '/api/capes') {
+    capeCatalog().then((capes) => send(res, 200, JSON.stringify({ capes }), 'application/json'))
+      .catch((e) => send(res, 500, e.message));
+    return;
+  }
+  if (urlPath.startsWith('/api/cape/')) return handleCape(res, urlPath.slice('/api/cape/'.length));
   if (urlPath === '/' || urlPath === '/overlay' || urlPath === '/overlay/') urlPath = '/index.html';
   if (urlPath.startsWith('/data/')) return send(res, 404, 'Not found');
   const file = path.normalize(path.join(ROOT, urlPath));

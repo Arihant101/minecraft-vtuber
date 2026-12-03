@@ -17,6 +17,16 @@ export function buildGui(app) {
   fSkin.add(s.skin, 'arms', { 'Auto-detect': 'auto', 'Classic (4px)': 'classic', 'Slim (3px)': 'slim' }).name('Arm width').onChange(rebuild);
   fSkin.add({ reset: () => app.resetSkin() }, 'reset').name('Use built-in skin');
 
+  // ---- Cape
+  const fCape = gui.addFolder('Cape');
+  fCape.add({ open: () => app.capePicker.toggle(true) }, 'open').name('🧥 Choose cape…');
+  fCape.add({ upload: () => app.pickCapeFile() }, 'upload').name('📁 Upload cape PNG…');
+  fCape.add(s.cape, 'name').name('Wearing').disable().listen();
+  fCape.add(s.cape, 'show').name('Show cape').onChange(save);
+  fCape.add(s.cape, 'tilt', 0, 30, 0.5).name('Hang angle (°)').onChange(save);
+  fCape.add(s.cape, 'physics', 0, 3, 0.05).name('Swing (0 = stiff)').onChange(save);
+  fCape.add({ remove: () => app.removeCape() }, 'remove').name('Remove cape');
+
   // ---- Model
   const fModel = gui.addFolder('Model');
   fModel.add(s.model, 'voxelSize', 0.3, 1, 0.01).name('Voxel size').onFinishChange(rebuild).onChange(() => app.rebuildModel());
