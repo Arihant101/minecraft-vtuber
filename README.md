@@ -78,6 +78,9 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 - **H** hides all UI. Drag to orbit, scroll to zoom, right-drag to pan.
 
 ## Streaming with OBS
+### From the website (no install)
+Open the site on your PC, then *OBS (Browser Source) → 📋 Copy overlay URL* and paste it into an OBS Browser Source. The URL has a private key just for your browser and stays the same every time. The page and OBS talk directly over WebRTC on your own PC; PeerJS's free public server only introduces them. Keep the control page open while streaming. *New link* makes a fresh URL if yours ever leaks. Phones don't get an OBS link.
+
 
 ### Browser Source (recommended)
 The app has two pages that stay in sync through the local server:

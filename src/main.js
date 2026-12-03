@@ -15,10 +15,19 @@ import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, 
 import { prepareSkin, loadImage } from './skin.js';
 import { capeFromFile, capeFromEntry, capeFromDataURL, storeCape, storedCape } from './cape.js';
 import { CapePicker } from './capepicker.js';
+import { PeerLink, isOverlayKey } from './p2p.js';
 
 const $ = (id) => document.getElementById(id);
 // /overlay = the OBS Browser Source: no UI, no webcam, just the model driven by the control page.
 const OVERLAY = location.pathname.startsWith('/overlay') || new URLSearchParams(location.search).has('overlay');
+// Running from start.bat (server.js on this PC) vs. hosted (e.g. Vercel, no server).
+const LOCAL_SERVER = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+// Hosted overlays carry the control page's secret key: /overlay?key=<32 hex>.
+const OVERLAY_KEY = OVERLAY && isOverlayKey(new URLSearchParams(location.search).get('key')) ? new URLSearchParams(location.search).get('key') : null;
+// OBS is a desktop thing: phones get no OBS link (and lighter defaults).
+const IS_PHONE = (navigator.userAgentData?.mobile ?? /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent))
+  || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
+const MAX_SHARED_BG = 50e6;   // background files sent to OBS over the direct link
 
 class App {
   async init() {
@@ -28,8 +37,19 @@ class App {
     // After an import/reset the local copy is newer, so it wins once.
     const preferLocal = sessionStorage.getItem('mcvt.preferLocal') === '1';
     sessionStorage.removeItem('mcvt.preferLocal');
-    const server = preferLocal ? null : await fetchState();
+    // Shared state: from server.js locally; a keyed (hosted) overlay starts from its last copy.
+    this.serverSync = LOCAL_SERVER && !OVERLAY_KEY;
+    const server = this.serverSync && !preferLocal ? await fetchState() : (OVERLAY_KEY ? this.cachedOverlayState() : null);
+    const firstVisit = !OVERLAY && !server && !localStorage.getItem('mcvt.settings.v1');
     this.settings = server?.settings ? mergeImported(server.settings) : (OVERLAY ? DEFAULTS() : loadSettings());
+    if (firstVisit && IS_PHONE) {
+      // Lighter defaults for phones (only before the user has changed anything).
+      this.settings.arms.enabled = false;
+      Object.assign(this.settings.perf, { bodyEvery: 3, renderScale: 0.75, shadowSize: 1024 });
+      this.settings.lighting.shadows = false;
+      this.settings.tracking.previewSize = 'small';
+      saveSettings(this.settings);
+    }
     if (server?.settings && !OVERLAY) saveSettings(this.settings);
 
     this.stage = new Stage($('stage'));
@@ -46,11 +66,11 @@ class App {
 
     // Background: server copy first; otherwise the browser's own copy (and share it).
     this.bg = new Background($('bg'));
-    const serverBg = preferLocal ? null : await fetchBackground();
+    const serverBg = this.serverSync && !preferLocal ? await fetchBackground() : null;
     if (serverBg) await this.bg.setFile(serverBg, !OVERLAY).catch(() => {});
     else if (!OVERLAY) {
       const local = await loadBackgroundFile();
-      if (local) { await this.bg.setFile(local, false).catch(() => {}); uploadBackground(local).catch(() => {}); }
+      if (local) { await this.bg.setFile(local, false).catch(() => {}); if (this.serverSync) uploadBackground(local).catch(() => {}); }
     }
     // Skin: same idea.
     if (server?.skin) {
@@ -68,7 +88,7 @@ class App {
     this.applyScene();
     this.stage.setCamera(this.settings.scene.camera || CAMERA_PRESETS.upper);
 
-    this.link = new Link(OVERLAY ? 'overlay' : 'control', (m) => this.onLink(m));
+    this.connectLink();
     this.last = this.lastRender = this.lastPoseSent = performance.now();
     this.renderCount = 0; this.renderFps = 0; this.fpsT = this.last;
     this.applyPerf();
@@ -94,20 +114,64 @@ class App {
   }
 
   // ---------------------------------------------------------------- OBS link
+  /** Local: WebSocket to server.js. Hosted: a direct WebRTC link keyed by this browser's overlay key. */
+  connectLink() {
+    this.link?.close?.();
+    this.link = null;
+    const role = OVERLAY ? 'overlay' : 'control';
+    if (this.serverSync) this.link = new Link(role, (m) => this.onLink(m));
+    else if (OVERLAY_KEY) this.link = new PeerLink('overlay', OVERLAY_KEY, (m) => this.onLink(m));
+    else if (!OVERLAY && !IS_PHONE) this.link = new PeerLink('control', this.overlayKey, (m) => this.onLink(m));
+    this.obsStatus?.();
+  }
+  get hostedObs() { return this.link instanceof PeerLink; }
+
+  /** This browser's secret overlay key (hosted mode). */
+  get overlayKey() {
+    let k = localStorage.getItem('mcvt.overlayKey');
+    if (!isOverlayKey(k)) { k = crypto.randomUUID().replaceAll('-', ''); localStorage.setItem('mcvt.overlayKey', k); }
+    return k;
+  }
+  /** Makes a new overlay URL; the old one stops working. */
+  newOverlayLink() {
+    if (!this.hostedObs) return;
+    if (!confirm('Make a new OBS link? The old one stops working, so you will need to paste the new URL into OBS.')) return;
+    localStorage.removeItem('mcvt.overlayKey');
+    this.connectLink();
+    this.refreshObsUrl?.();
+    this.toast('New OBS link made. Copy it into your OBS Browser Source');
+  }
+
+  cachedOverlayState() {
+    try { return JSON.parse(localStorage.getItem(`mcvt.overlay.${OVERLAY_KEY}`)); } catch { return null; }
+  }
+
   onLink(m) {
     if (!this.overlay) {
-      if (m.type === 'open') this.pushState(true);              // (re)connected: make sure the server is current
+      if (m.type === 'open') { this.linkError = null; this.pushState(true); }   // (re)connected: make sure everyone is current
+      if (m.type === 'join') this.welcomeOverlay(m.send);       // hosted: a new OBS overlay connected
       if (m.type === 'overlays') { this.overlays = m.count; this.obsStatus?.(); }
       if (m.type === 'closed') { this.overlays = 0; this.obsStatus?.(); }
+      if (m.type === 'error') { this.linkError = m.message; this.obsStatus?.(); this.toast(m.message, true); }
       return;
     }
     switch (m.type) {
       case 'open':
-        // Catch up on anything that changed while disconnected.
-        this.queue(async () => { const st = await fetchState(); if (st) await this.applyRemoteState(st); await this.refreshRemoteBackground(); });
+        // Catch up on anything that changed while disconnected (hosted: the control page sends it).
+        if (this.serverSync) this.queue(async () => { const st = await fetchState(); if (st) await this.applyRemoteState(st); await this.refreshRemoteBackground(); });
         break;
-      case 'state': this.queue(() => this.applyRemoteState(m.state)); break;
-      case 'background': this.queue(() => this.refreshRemoteBackground()); break;
+      case 'state':
+        this.queue(() => this.applyRemoteState(m.state));
+        if (OVERLAY_KEY) { try { localStorage.setItem(`mcvt.overlay.${OVERLAY_KEY}`, JSON.stringify(m.state)); } catch {} }
+        break;
+      case 'background': if (this.serverSync) this.queue(() => this.refreshRemoteBackground()); break;
+      case 'bgfile':
+        this.queue(async () => {
+          if (m.data) await this.bg.setFile(new Blob([m.data], { type: m.mime || 'image/png' }), false);
+          else await this.bg.clearFile();
+          this.applyScene();
+        });
+        break;
       case 'camera': this.stage.setCamera(m.camera); break;
       case 'pose': this.remotePose = m; break;
     }
@@ -149,8 +213,30 @@ class App {
     if (now) go(); else this._pushT = setTimeout(go, 250);
   }
 
+  /** Hosted: send a newly connected overlay the current state and background. */
+  async welcomeOverlay(send) {
+    send({ type: 'state', state: { settings: this.settings, skin: this.skin.dataURL, cape: this.cape?.dataURL ?? null } });
+    send(await this.backgroundMessage());
+  }
+  async backgroundMessage() {
+    const blob = this.bg.blob;
+    if (!blob || blob.size > MAX_SHARED_BG) return { type: 'bgfile', data: null };
+    return { type: 'bgfile', mime: blob.type, data: await blob.arrayBuffer() };
+  }
+  /** Background file changed (blob, or null when removed): tell the server or the overlays. */
+  async shareBackground(blob) {
+    if (this.serverSync) return blob ? uploadBackground(blob) : deleteBackground();
+    if (!this.hostedObs) return;
+    if (blob && blob.size > MAX_SHARED_BG) throw new Error(`files over ${MAX_SHARED_BG / 1e6} MB stay in this browser only`);
+    this.link.send(await this.backgroundMessage());
+  }
+
   /** The OBS overlay URL, and copying it. */
-  get overlayUrl() { return `${location.origin}/overlay`; }
+  get overlayUrl() {
+    if (this.serverSync) return `${location.origin}/overlay`;
+    if (this.hostedObs) return `${location.origin}/overlay?key=${this.overlayKey}`;
+    return '';
+  }
   async copyOverlayUrl() {
     try { await navigator.clipboard.writeText(this.overlayUrl); this.toast(`Copied ${this.overlayUrl}. In OBS add a Browser source and paste it`); }
     catch { prompt('Copy this URL into an OBS Browser source:', this.overlayUrl); }
@@ -347,7 +433,7 @@ class App {
   async setBackgroundFile(file) {
     try {
       await this.bg.setFile(file);
-      uploadBackground(file).catch((e) => this.toast(`OBS won't get this background: ${e.message}`, true));
+      this.shareBackground(file).catch((e) => this.toast(`OBS won't get this background: ${e.message}`, true));
       this.settings.scene.background = 'image';
       this.applyScene(); this.save(); this.refreshGui();
       this.toast(`Background set to ${file.name || 'image'}`);
@@ -357,7 +443,7 @@ class App {
     const url = this.settings.scene.bgUrl.trim();
     if (!/^https?:\/\//i.test(url) && !url.startsWith('data:image')) return this.toast('Paste a link starting with http:// or https://', true);
     // A URL only takes effect when there's no uploaded file, so drop the file.
-    deleteBackground();
+    this.shareBackground(null).catch(() => {});
     this.bg.clearFile().then(() => {
       this.settings.scene.background = 'image';
       this.applyScene(); this.save(); this.refreshGui();
@@ -366,7 +452,7 @@ class App {
   }
   async removeBackground() {
     await this.bg.clearFile();
-    await deleteBackground();
+    await this.shareBackground(null).catch(() => {});
     this.settings.scene.bgUrl = '';
     this.settings.scene.background = 'color';
     this.applyScene(); this.save(); this.refreshGui();
@@ -580,7 +666,7 @@ class App {
       if (json.background) {
         const blob = await (await fetch(json.background)).blob();
         await saveBackgroundFile(blob);
-        await uploadBackground(blob).catch(() => {});
+        if (this.serverSync) await uploadBackground(blob).catch(() => {});
       }
       this.saveAndReload();
     } catch (e) { this.toast(`Could not import: ${e.message}`, true); }

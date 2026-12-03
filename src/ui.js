@@ -166,13 +166,23 @@ export function buildGui(app) {
   // ---- OBS
   const fObs = gui.addFolder('OBS (Browser Source)');
   const obsInfo = { status: 'not connected', url: app.overlayUrl };
-  const statusCtrl = fObs.add(obsInfo, 'status').name('Overlays in OBS').disable();
-  app.obsStatus = () => {
-    obsInfo.status = !app.link?.connected ? 'server not reachable' : app.overlays ? `${app.overlays} connected ✔` : 'none connected';
-    statusCtrl.updateDisplay();
-  };
-  fObs.add(obsInfo, 'url').name('Browser Source URL').disable();
-  fObs.add({ copy: () => app.copyOverlayUrl() }, 'copy').name('📋 Copy overlay URL');
+  if (!app.link) {
+    // Phones (hosted): no OBS link.
+    obsInfo.status = 'needs a computer';
+    fObs.add(obsInfo, 'status').name('OBS').disable();
+  } else {
+    const statusCtrl = fObs.add(obsInfo, 'status').name('Overlays in OBS').disable();
+    app.obsStatus = () => {
+      const down = app.hostedObs ? (app.linkError || 'connecting…') : 'server not reachable';
+      obsInfo.status = !app.link?.connected ? down : app.overlays ? `${app.overlays} connected ✔` : 'none connected';
+      statusCtrl.updateDisplay();
+    };
+    app.obsStatus();
+    const urlCtrl = fObs.add(obsInfo, 'url').name('Browser Source URL').disable();
+    app.refreshObsUrl = () => { obsInfo.url = app.overlayUrl; urlCtrl.updateDisplay(); };
+    fObs.add({ copy: () => app.copyOverlayUrl() }, 'copy').name('📋 Copy overlay URL');
+    if (app.hostedObs) fObs.add({ renew: () => app.newOverlayLink() }, 'renew').name('🔄 New link (if your URL leaked)');
+  }
   fObs.add(s.obs, 'transparent').name('Transparent background in OBS').onChange(save);
 
   // ---- Performance
