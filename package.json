@@ -4,15 +4,12 @@
   "description": "Webcam face tracking for a 3D Minecraft skin VTuber model",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "fetch-capes": "node scripts/fetch-capes.js",
-    "build": "rm -rf dist && mkdir -p dist/node_modules && cp -r index.html src dist/ && (! [ -d assets ] || cp -r assets dist/) && cp -r node_modules/three node_modules/lil-gui node_modules/@mediapipe node_modules/peerjs dist/node_modules/"
+    "start": "node server.js"
   },
   "type": "commonjs",
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
     "lil-gui": "^0.21.0",
-    "peerjs": "^1.5.5",
     "three": "^0.187.0",
     "ws": "^8.23.1"
   },

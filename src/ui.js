@@ -17,16 +17,6 @@ export function buildGui(app) {
   fSkin.add(s.skin, 'arms', { 'Auto-detect': 'auto', 'Classic (4px)': 'classic', 'Slim (3px)': 'slim' }).name('Arm width').onChange(rebuild);
   fSkin.add({ reset: () => app.resetSkin() }, 'reset').name('Use built-in skin');
 
-  // ---- Cape
-  const fCape = gui.addFolder('Cape');
-  fCape.add({ open: () => app.capePicker.toggle(true) }, 'open').name('🧥 Choose cape…');
-  fCape.add({ upload: () => app.pickCapeFile() }, 'upload').name('📁 Upload cape PNG…');
-  fCape.add(s.cape, 'name').name('Wearing').disable().listen();
-  fCape.add(s.cape, 'show').name('Show cape').onChange(save);
-  fCape.add(s.cape, 'tilt', 0, 30, 0.5).name('Hang angle (°)').onChange(save);
-  fCape.add(s.cape, 'physics', 0, 3, 0.05).name('Swing (0 = stiff)').onChange(save);
-  fCape.add({ remove: () => app.removeCape() }, 'remove').name('Remove cape');
-
   // ---- Model
   const fModel = gui.addFolder('Model');
   fModel.add(s.model, 'voxelSize', 0.3, 1, 0.01).name('Voxel size').onFinishChange(rebuild).onChange(() => app.rebuildModel());
@@ -166,23 +156,13 @@ export function buildGui(app) {
   // ---- OBS
   const fObs = gui.addFolder('OBS (Browser Source)');
   const obsInfo = { status: 'not connected', url: app.overlayUrl };
-  if (!app.link) {
-    // Phones (hosted): no OBS link.
-    obsInfo.status = 'needs a computer';
-    fObs.add(obsInfo, 'status').name('OBS').disable();
-  } else {
-    const statusCtrl = fObs.add(obsInfo, 'status').name('Overlays in OBS').disable();
-    app.obsStatus = () => {
-      const down = app.hostedObs ? (app.linkError || 'connecting…') : 'server not reachable';
-      obsInfo.status = !app.link?.connected ? down : app.overlays ? `${app.overlays} connected ✔` : 'none connected';
-      statusCtrl.updateDisplay();
-    };
-    app.obsStatus();
-    const urlCtrl = fObs.add(obsInfo, 'url').name('Browser Source URL').disable();
-    app.refreshObsUrl = () => { obsInfo.url = app.overlayUrl; urlCtrl.updateDisplay(); };
-    fObs.add({ copy: () => app.copyOverlayUrl() }, 'copy').name('📋 Copy overlay URL');
-    if (app.hostedObs) fObs.add({ renew: () => app.newOverlayLink() }, 'renew').name('🔄 New link (if your URL leaked)');
-  }
+  const statusCtrl = fObs.add(obsInfo, 'status').name('Overlays in OBS').disable();
+  app.obsStatus = () => {
+    obsInfo.status = !app.link?.connected ? 'server not reachable' : app.overlays ? `${app.overlays} connected ✔` : 'none connected';
+    statusCtrl.updateDisplay();
+  };
+  fObs.add(obsInfo, 'url').name('Browser Source URL').disable();
+  fObs.add({ copy: () => app.copyOverlayUrl() }, 'copy').name('📋 Copy overlay URL');
   fObs.add(s.obs, 'transparent').name('Transparent background in OBS').onChange(save);
 
   // ---- Performance

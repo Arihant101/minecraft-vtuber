@@ -12,15 +12,8 @@ export const DEFAULTS = () => ({
     arms: 'auto',            // auto | classic | slim
     username: '',
   },
-  cape: {
-    id: 'none',              // none | custom | texture hash of an official cape
-    name: '',
-    show: true,
-    tilt: 6,                 // degrees the cape hangs away from the back
-    physics: 1.0,            // 0 = stiff, higher = swings more
-  },
   model: {
-    voxelSize: 1.0,         // 1 = solid blocks, < 1 = gaps between voxels
+    voxelSize: 1.0,          // 1 = solid blocks, < 1 = gaps between voxels
     showOuter: true,
     outerStyle: 'voxel',     // voxel (3D layers) | flat (vanilla)
     outerThickness: 0.75,    // in Minecraft pixels
