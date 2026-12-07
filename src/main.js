@@ -33,6 +33,7 @@ class App {
     this.stage = new Stage($('stage'));
     this.avatar = new Avatar();
     this.stage.scene.add(this.avatar.root);
+    this.stage.scene.add(this.avatar.nametag.group);
     this.tracker = new FaceTracker($('video'));
     this.tracker.onEnded = () => this.reconnectCamera();
     this.filter = new PoseFilter();
@@ -193,6 +194,7 @@ class App {
     if (this.overlays && now - this.lastPoseSent > 15) { this.lastPoseSent = now; this.link.send(packPose(pose)); }
     if (hidden) return;   // nobody can see this window: skip drawing, keep tracking
     this.avatar.update(pose, this.settings);
+    this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
     this.countFps(now);
   }
@@ -216,6 +218,7 @@ class App {
       }
     }
     this.avatar.update(p, this.settings);
+    this.avatar.updateNametag(this.stage.camera, this.settings);
     this.stage.render();
   }
 

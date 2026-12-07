@@ -34,6 +34,25 @@ export function buildGui(app) {
   const fFace = gui.addFolder('Expressions (faces)');
   fFace.add({ open: () => app.editor.toggle(true) }, 'open').name('✏️ Open face editor');
 
+  // ---- Nametag
+  const fTag = gui.addFolder('Nametag');
+  fTag.add(s.nametag, 'enabled').name('Show nametag').onChange(save);
+  fTag.add(s.nametag, 'text').name('Override text').onChange(save);
+  fTag.add(s.nametag, 'mode', {
+    'Static (billboard)': 'static',
+    'Rotate (follow head yaw)': 'rotate',
+    'Flat 3D (attached to head)': 'flat3d',
+  }).name('Attach mode').onChange(save);
+  fTag.add(s.nametag, 'font', { 'Minecraft': 'minecraft', 'Clean': 'clean' }).name('Font').onChange(save);
+  fTag.add(s.nametag, 'scale', 0.3, 3, 0.05).name('Size').onChange(save);
+  fTag.add(s.nametag, 'offsetY', 0, 24, 0.5).name('Height above head').onChange(save);
+  fTag.add(s.nametag, 'fontSize', 16, 128, 1).name('Text sharpness').onChange(save);
+  fTag.addColor(s.nametag, 'color').name('Text colour').onChange(save);
+  fTag.addColor(s.nametag, 'bgColor').name('Background colour').onChange(save);
+  fTag.add(s.nametag, 'bgAlpha', 0, 1, 0.01).name('Background opacity').onChange(save);
+  fTag.add(s.nametag, 'shadow').name('Text drop shadow').onChange(save);
+  fTag.close();
+
   // ---- Microphone
   const fMic = gui.addFolder('Mouth (mic + face)');
   fMic.add(s.audio, 'source', {

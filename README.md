@@ -65,6 +65,7 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 
 ## Using it
 - **Skin:** drag a skin PNG onto the page, use *Upload skin PNG*, or type a username and click *Load skin from username*. 64×64, legacy 64×32 and HD skins all work. Slim arms are detected automatically.
+- **Nametag:** *Nametag → Show nametag* puts a Minecraft-style name above the head. It shows your *Minecraft username* from the Skin section (or "Player" if that is empty); type something into *Override text* to show a different name. *Font* switches between a Minecraft-style pixel font (Monocraft) and a clean font. *Attach mode* chooses whether it always faces the camera, turns with the head, or is fixed to the head in 3D. *Text sharpness* only changes how crisp the text is, not its size (use *Size* for that).
 - **Tracking:** *Face tracking → Start webcam*, look straight at the camera, then click *Calibrate* (or press **C**). The webcam preview shows what the tracker sees: white dots along your face outline, eyes, brows and lips, and a red arrow for head direction. The dots turn orange while the face is lost.
 - **Arms & hands:** the arms have a fake elbow (*Model → Bendable elbows*). One pixel row of the arm stretches over the bend, and *Elbow joint row* picks which row. Body tracking aims the upper arm from your shoulder to your elbow and bends the forearm toward your wrist. Rotating your hand twists the forearm. With elbows off, the whole arm is one rigid block pointing at your wrist. When an arm leaves the frame it eases back to its idle pose, so sit far enough back that your arms are visible if you want to use them. Tracked arms are drawn in blue on the webcam preview.
 - **Losing the face** (for example, turning too far): the model holds its last pose until tracking comes back, then turns smoothly back. One-frame tracking glitches are ignored, and *Max head turn speed* limits how fast the head can move. Set *Face lost: re-centre after* if you'd rather it drift back to centre after some seconds.
@@ -115,4 +116,6 @@ The webcam and mic turn back on automatically if they were on last time. Use *Sa
 - `src/sync.js`: shared state and the live link between the control page and OBS overlays
 - `server.js`: local web server; stores shared state in `data/` and relays tracking to overlays over a WebSocket
 - `src/ui.js`: the settings panel
+- `src/nametag.js`: the nametag above the head
+- `assets/fonts/Monocraft.ttf`: the Minecraft-style nametag font, [Monocraft](https://github.com/IdreesInc/Monocraft) by Idrees Hassan, licensed under the SIL Open Font License 1.1 (see `assets/fonts/Monocraft-LICENSE.txt`)
 - `models/*.task`: the face and body tracking models. They're not in git; if they're missing the app downloads them from Google

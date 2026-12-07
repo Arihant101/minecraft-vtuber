@@ -3,6 +3,7 @@
 // feet at y = 0. The character's right side is at -X.
 import * as THREE from 'three';
 import { composeState } from './faces.js';
+import { Nametag } from './nametag.js';
 
 /**
  * The six faces of a Minecraft "box UV" part of size W×H×D texels.
@@ -198,6 +199,8 @@ export class Avatar {
     this.meshes = {};
     this.faceCache = new Map();
     this.faceKey = null;
+    // Sits in world space (added to the scene by the host), positioned each frame from the head pivot.
+    this.nametag = new Nametag();
   }
 
   build(skin, settings) {
@@ -328,5 +331,20 @@ export class Avatar {
     }
 
     this.setFace({ eyeR: pose.blinkR, eyeL: pose.blinkL, mouth: pose.mouthLevel });
+  }
+
+  /** Place the nametag in world space. Must run after update() and before render(). */
+  updateNametag(camera, settings) {
+    const n = settings.nametag;
+    // Override text if set, otherwise the Minecraft username from the Skin section, otherwise "Player".
+    const text = n?.text?.trim() || settings.skin.username?.trim() || 'Player';
+    if (!n?.enabled) { this.nametag.group.visible = false; return; }
+    this.nametag.group.visible = true;
+    this.nametag.setText(text, {
+      fontSize: n.fontSize, color: n.color, bgColor: n.bgColor,
+      bgAlpha: n.bgAlpha, shadow: n.shadow, scale: n.scale, font: n.font,
+    });
+    this.root.updateMatrixWorld(true);
+    this.nametag.update(this.groups.head, this.root.scale.x, n.mode, camera, n.offsetY);
   }
 }
