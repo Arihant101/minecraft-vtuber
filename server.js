@@ -114,6 +114,11 @@ async function handleCape(res, hash) {
   if (!HASH_RE.test(hash)) return send(res, 400, 'Bad cape id');
   const file = path.join(CAPE_DIR, `${hash}.png`);
   if (!fs.existsSync(file)) {
+    // Only capes from the catalog are downloaded, so data/capes/ can't grow past the
+    // list of official capes (a few dozen ~1 KB files) however many ids are requested.
+    let known = false;
+    try { known = (await capeCatalog()).some((c) => c.hash === hash); } catch {}
+    if (!known) return send(res, 404, 'Unknown cape');
     if (!capeFetches.has(hash)) {
       capeFetches.set(hash, httpsGet(`https://textures.minecraft.net/texture/${hash}`).then((r) => {
         // PNG signature check: never cache anything that isn't an image.

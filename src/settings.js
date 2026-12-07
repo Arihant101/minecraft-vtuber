@@ -20,7 +20,7 @@ export const DEFAULTS = () => ({
     physics: 1.0,            // 0 = stiff, higher = swings more
   },
   model: {
-    voxelSize: 1.0,         // 1 = solid blocks, < 1 = gaps between voxels
+    voxelSize: 1.0,          // 1 = solid blocks, < 1 = gaps between voxels
     showOuter: true,
     outerStyle: 'voxel',     // voxel (3D layers) | flat (vanilla)
     outerThickness: 0.75,    // in Minecraft pixels
