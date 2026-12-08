@@ -110,22 +110,30 @@ function httpsGet(url, headers = {}, redirects = 2) {
 }
 
 const HASH_RE = /^[0-9a-f]{32,64}$/;
-const capeFetches = new Map();   // hash -> in-flight download, so parallel requests share one
+const MISSING_TTL = 10 * 60e3;        // remember capes Mojang didn't serve for 10 minutes
+const CATALOG_RETRY = 5 * 60e3;       // after a failed MineSkin lookup, wait 5 minutes before trying again
+const capeFetches = new Map();        // hash -> in-flight download, so parallel requests share one
+const capeMissing = new Map();        // hash -> time until which it isn't retried
+
 async function handleCape(res, hash) {
   if (!HASH_RE.test(hash)) return send(res, 400, 'Bad cape id');
   const file = path.join(CAPE_DIR, `${hash}.png`);
   if (!fs.existsSync(file)) {
     // Only capes from the catalog are downloaded, so data/capes/ can't grow past the
     // list of official capes (a few dozen ~1 KB files) however many ids are requested.
-    let known = false;
-    try { known = (await capeCatalog()).some((c) => c.hash === hash); } catch {}
+    // The built-in list is checked first, so most capes never wait on MineSkin.
+    let known = builtinCapes().some((c) => c.hash === hash);
+    if (!known) { try { known = (await capeCatalog()).some((c) => c.hash === hash); } catch {} }
     if (!known) return send(res, 404, 'Unknown cape');
+    if ((capeMissing.get(hash) || 0) > Date.now()) return send(res, 502, 'Cape unavailable (failed recently)');
     if (!capeFetches.has(hash)) {
       capeFetches.set(hash, httpsGet(`https://textures.minecraft.net/texture/${hash}`).then((r) => {
         // PNG signature check: never cache anything that isn't an image.
         if (r.status !== 200 || r.body.subarray(0, 4).toString('hex') !== '89504e47') throw new Error(`HTTP ${r.status}`);
         fs.writeFileSync(file, r.body);
-      }).finally(() => capeFetches.delete(hash)));
+        capeMissing.delete(hash);
+      }).catch((e) => { capeMissing.set(hash, Date.now() + MISSING_TTL); throw e; })
+        .finally(() => capeFetches.delete(hash)));
     }
     try { await capeFetches.get(hash); } catch (e) { return send(res, 502, `Cape unavailable: ${e.message}`); }
   }
@@ -133,23 +141,43 @@ async function handleCape(res, hash) {
   fs.createReadStream(file).pipe(res);
 }
 
-/** Built-in list + MineSkin's live list of known capes (cached for a day). */
-async function capeCatalog() {
-  const builtin = JSON.parse(fs.readFileSync(CAPE_LIST, 'utf8')).capes;
-  let live = null;
-  try {
-    const cached = JSON.parse(fs.readFileSync(CATALOG_CACHE, 'utf8'));
-    if (Date.now() - cached.fetched < CATALOG_MAX_AGE) live = cached.capes;
-  } catch {}
-  if (!live) {
+const builtinCapes = () => JSON.parse(fs.readFileSync(CAPE_LIST, 'utf8')).capes;
+
+// MineSkin's live list, kept in memory. Parallel callers share one lookup, and a failed
+// lookup is remembered for a few minutes (falling back to the last saved copy, if any),
+// so an unreachable MineSkin costs one request, not one per cape.
+let liveCapes = null;     // { capes, until }
+let liveLookup = null;    // in-flight lookup
+function mineskinCapes() {
+  if (liveCapes && Date.now() < liveCapes.until) return Promise.resolve(liveCapes.capes);
+  if (liveLookup) return liveLookup;
+  liveLookup = (async () => {
+    let saved = null;
+    try { saved = JSON.parse(fs.readFileSync(CATALOG_CACHE, 'utf8')); } catch {}
+    if (saved && Date.now() - saved.fetched < CATALOG_MAX_AGE) {
+      liveCapes = { capes: saved.capes, until: saved.fetched + CATALOG_MAX_AGE };
+      return liveCapes.capes;
+    }
     try {
       const r = await httpsGet('https://api.mineskin.org/v2/capes', { Accept: 'application/json' });
       const json = JSON.parse(r.body.toString('utf8'));
-      live = (json.capes || []).map((c) => ({ name: String(c.alias || ''), hash: String(c.url || '').split('/').pop() }))
+      const capes = (json.capes || []).map((c) => ({ name: String(c.alias || ''), hash: String(c.url || '').split('/').pop() }))
         .filter((c) => c.name && HASH_RE.test(c.hash));
-      fs.writeFileSync(CATALOG_CACHE, JSON.stringify({ fetched: Date.now(), capes: live }));
-    } catch { live = []; }   // offline: the built-in list still works
-  }
+      fs.writeFileSync(CATALOG_CACHE, JSON.stringify({ fetched: Date.now(), capes }));
+      liveCapes = { capes, until: Date.now() + CATALOG_MAX_AGE };
+    } catch {
+      // Offline: the built-in list (plus any older saved copy) still works.
+      liveCapes = { capes: saved?.capes || [], until: Date.now() + CATALOG_RETRY };
+    }
+    return liveCapes.capes;
+  })().finally(() => { liveLookup = null; });
+  return liveLookup;
+}
+
+/** Built-in list + MineSkin's live list of known capes. */
+async function capeCatalog() {
+  const builtin = builtinCapes();
+  const live = await mineskinCapes();
   const seen = new Set(builtin.map((c) => c.hash));
   const names = new Set(builtin.map((c) => c.name.toLowerCase().replace(/[^a-z0-9]/g, '')));
   const extra = live.filter((c) => !seen.has(c.hash) && !names.has(c.name.toLowerCase().replace(/[^a-z0-9]/g, '')))
