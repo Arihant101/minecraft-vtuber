@@ -12,8 +12,14 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 8417;
+// The app is offline: no Supabase settings, so src/cloud.js never connects.
+const CONFIG_JS = `export default ${JSON.stringify({ version: require('./package.json').version })};\n`;
+// Libraries the page loads from /vendor/... (served from node_modules).
+const VENDOR = ['three/', 'lil-gui/', '@mediapipe/tasks-vision/'];
+
 const ROOT = __dirname;
-const DATA = path.join(ROOT, 'data');
+// The desktop app passes a folder in the user's profile (the app's own folder is read-only).
+const DATA = process.env.VTUBER_DATA || path.join(ROOT, 'data');
 const STATE_FILE = path.join(DATA, 'state.json');
 const BG_FILE = path.join(DATA, 'background.bin');
 const BG_META = path.join(DATA, 'background.json');
@@ -28,6 +34,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm',
   '.task': 'application/octet-stream',
+  '.txt': 'text/plain; charset=utf-8',
   '.map': 'application/json',
 };
 const MAX_BACKGROUND = 200e6;
@@ -92,8 +99,19 @@ const server = http.createServer((req, res) => {
     return serveFile(res, STATE_FILE, 'application/json');
   }
   if (urlPath === '/api/background') return handleBackground(req, res);
+  if (urlPath === '/config.js') return send(res, 200, CONFIG_JS, TYPES['.js']);
   if (urlPath === '/' || urlPath === '/overlay' || urlPath === '/overlay/') urlPath = '/index.html';
-  if (urlPath.startsWith('/data/')) return send(res, 404, 'Not found');
+  // Never serve stored data or dotfiles (.env holds your keys).
+  if (urlPath.startsWith('/data/') || /\/\./.test(urlPath)) return send(res, 404, 'Not found');
+  if (urlPath.startsWith('/vendor/')) {
+    const rel = urlPath.slice('/vendor/'.length);
+    if (!VENDOR.some((v) => rel.startsWith(v))) return send(res, 404, 'Not found');
+    urlPath = `/node_modules/${rel}`;
+    // electron-builder drops every node_modules/*/examples folder, so the packaged app ships the three.js
+    // add-ons it uses in three-addons/ instead (see "files" in package.json).
+    const addon = rel.match(/^three\/examples\/jsm\/(.+)$/);
+    if (addon && !fs.existsSync(path.join(ROOT, urlPath))) urlPath = `/three-addons/${addon[1]}`;
+  }
   const file = path.normalize(path.join(ROOT, urlPath));
   if (!file.startsWith(ROOT + path.sep)) return send(res, 403, 'Forbidden');
   serveFile(res, file, TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream');
@@ -114,6 +132,8 @@ const wss = new WebSocketServer({
   maxPayload: 32e6,
   verifyClient: ({ origin }) => allowedOrigin(origin),
 });
+// ws re-emits the HTTP server's errors (e.g. EADDRINUSE); `ready` below reports them, so don't crash here.
+wss.on('error', () => {});
 
 function broadcast(msg, except, role) {
   const data = typeof msg === 'string' ? msg : JSON.stringify(msg);
@@ -150,9 +170,16 @@ wss.on('connection', (ws) => {
   ws.on('close', () => { if (ws.role === 'overlay') announceOverlays(); });
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`\n  Minecraft VTuber running`);
-  console.log(`    Control page (open in Chrome/Edge):  http://localhost:${PORT}`);
-  console.log(`    OBS Browser Source URL:              http://localhost:${PORT}/overlay`);
-  console.log(`  (Ctrl+C to stop)\n`);
+// Resolves once listening; rejects if the port is taken (e.g. another copy is running).
+const ready = new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`\n  Minecraft VTuber running`);
+    console.log(`    Control page (open in Chrome/Edge):  http://localhost:${PORT}`);
+    console.log(`    OBS Browser Source URL:              http://localhost:${PORT}/overlay`);
+    console.log(`  (Ctrl+C to stop)\n`);
+    resolve(PORT);
+  });
 });
+
+module.exports = { ready, PORT };

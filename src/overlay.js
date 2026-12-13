@@ -67,12 +67,13 @@ export function drawBody(canvas, landmarks, { minVisibility, arms, mirror }) {
  * style: 'mesh' | 'contours' | 'points' | 'off'
  * lost: draw the last known face as an orange "ghost" (pose is being held).
  */
-export function drawOverlay(canvas, video, landmarks, { style, lost }) {
-  const w = video.videoWidth, h = video.videoHeight;
+/** frame: the canvas holding the exact webcam frame that was tracked; it's drawn first, then the outline. */
+export function drawOverlay(canvas, frame, landmarks, { style, lost }) {
+  const w = frame?.width, h = frame?.height;
   if (!w || !h) return;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(frame, 0, 0, w, h);
   if (!landmarks || style === 'off') return;
 
   const lw = Math.max(1, w / 320);

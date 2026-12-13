@@ -54,15 +54,15 @@ export class Background {
     this.url = null; this.blob = null; this.isVideo = false;
   }
 
-  /** Has something to show (stored file or URL)? */
-  hasSource(sc) { return !!(this.url || sc.bgUrl); }
+  /** Has something to show? (Offline app: only stored files; an old bgUrl setting is ignored.) */
+  hasSource() { return !!this.url; }
 
   apply(sc) {
     const on = sc.background === 'image';
     this.el.style.display = on ? 'block' : 'none';
     if (!on) { this.video.pause(); return; }
-    const src = this.url || sc.bgUrl;
-    const video = this.url ? this.isVideo : /\.(mp4|webm|mov|m4v)(\?|$)/i.test(sc.bgUrl);
+    const src = this.url;
+    const video = this.isVideo;
     const fit = sc.bgFit;
     const filter = `blur(${sc.bgBlur}px) brightness(${1 - sc.bgDim})`;
     // Blur pulls in the transparent edge, so overscan slightly when blurred.

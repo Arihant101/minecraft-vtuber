@@ -18,13 +18,13 @@ function hexToRgb(hex) {
   return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [0, 0, 0];
 }
 
-// Minecraft-style font: Monocraft (SIL OFL 1.1, bundled in assets/fonts/, see Monocraft-LICENSE.txt).
+// Minecraft-style font: Monocraft (SIL OFL 1.1, bundled in src/fonts/, see Monocraft-LICENSE.txt).
 // Loaded once, on first use; until then (or if it fails) the clean font is used.
 const MC_FONT = 'Monocraft';
 let mcFontLoad = null;
 let mcFontReady = false;
 function loadMinecraftFont() {
-  return (mcFontLoad ||= new FontFace(MC_FONT, 'url(/assets/fonts/Monocraft.ttf)').load()
+  return (mcFontLoad ||= new FontFace(MC_FONT, 'url(/src/fonts/Monocraft.ttf)').load()
     .then((face) => { document.fonts.add(face); mcFontReady = true; return true; })
     .catch((e) => { console.warn('Nametag: could not load the Minecraft font, using the clean font', e); return false; }));
 }

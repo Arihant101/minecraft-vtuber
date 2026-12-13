@@ -1,15 +1,59 @@
-// Skin loading: file upload, username lookup, legacy 64x32 conversion,
+// Skin loading: file upload, legacy 64x32 conversion,
 // slim-arm detection, and a built-in placeholder skin.
 import { faceSpecs } from './model.js';
 
 const SKIN_KEY = 'mcvt.skin.v1';
 
+// What counts as a skin: a PNG (like Minecraft itself requires), 64×64 or legacy 64×32,
+// or an HD multiple of those up to 1024 wide. Checked from the file's own bytes before the
+// browser decodes it, so a huge or fake image is turned away without being loaded.
+export const MAX_SKIN_SIZE = 1024;          // pixels wide
+export const MAX_SKIN_BYTES = 1024 * 1024;  // file size
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** Width/height a skin may have. */
+export function validSkinSize(w, h) {
+  return Number.isInteger(w) && w >= 64 && w <= MAX_SKIN_SIZE && w % 64 === 0 && (h === w || h * 2 === w);
+}
+
+/**
+ * Checks the first bytes of a file: PNG signature, then the IHDR header's width and height.
+ * Throws "Not a Minecraft skin: …" for anything else. Returns { width, height }.
+ */
+export function checkSkinPng(bytes) {
+  if (bytes.length < 24 || PNG_SIGNATURE.some((b, i) => bytes[i] !== b)) {
+    throw new Error('Not a Minecraft skin: skins are PNG files');
+  }
+  const be32 = (i) => ((bytes[i] << 24) >>> 0) + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3];
+  const ihdr = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (be32(8) !== 13 || ihdr !== 'IHDR') throw new Error('Not a Minecraft skin: the PNG file is damaged');
+  const width = be32(16), height = be32(20);
+  if (!validSkinSize(width, height)) {
+    throw new Error(`Not a Minecraft skin: expected 64×64 or 64×32 (or HD multiples up to ${MAX_SKIN_SIZE}), got ${width}×${height}`);
+  }
+  return { width, height };
+}
+
+async function checkSkinBlob(blob) {
+  checkSkinPng(new Uint8Array(await blob.slice(0, 32).arrayBuffer()));   // shape first: a dropped photo becomes the background
+  if (blob.size > MAX_SKIN_BYTES) throw new Error(`That skin file is too large (max ${MAX_SKIN_BYTES / 1024 / 1024} MB)`);
+}
+
+/** A skin from a data URL (saved, imported or received). Only real PNG skins are accepted. */
+export async function skinFromDataURL(url) {
+  const m = typeof url === 'string' && url.match(/^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!m) throw new Error('Not a Minecraft skin: skins are PNG files');
+  if (m[1].length * 0.75 > MAX_SKIN_BYTES) throw new Error('That skin is too large');
+  checkSkinPng(Uint8Array.from(atob(m[1].slice(0, 44)), (c) => c.charCodeAt(0)));
+  return prepareSkin(await loadImage(url));
+}
+
 /** Result: { canvas, data (ImageData), scale (texels per MC pixel), slim, dataURL } */
 export function prepareSkin(img) {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
-  if (w % 64 !== 0 || (h !== w && h !== w / 2)) {
-    throw new Error(`Not a Minecraft skin: expected 64×64 or 64×32 (or HD multiples), got ${w}×${h}`);
+  if (!validSkinSize(w, h)) {
+    throw new Error(`Not a Minecraft skin: expected 64×64 or 64×32 (or HD multiples up to ${MAX_SKIN_SIZE}), got ${w}×${h}`);
   }
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = w;
@@ -67,18 +111,11 @@ export function loadImage(src) {
 }
 
 export async function skinFromFile(file) {
+  await checkSkinBlob(file);
   const url = URL.createObjectURL(file);
   try { return prepareSkin(await loadImage(url)); } finally { URL.revokeObjectURL(url); }
 }
 
-export async function skinFromUsername(name) {
-  name = name.trim();
-  if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) throw new Error('That is not a valid Minecraft username');
-  const res = await fetch(`https://mc-heads.net/skin/${encodeURIComponent(name)}`);
-  if (!res.ok) throw new Error(`Skin lookup failed (${res.status})`);
-  const url = URL.createObjectURL(await res.blob());
-  try { return prepareSkin(await loadImage(url)); } finally { URL.revokeObjectURL(url); }
-}
 
 export function storeSkin(dataURL) {
   try { localStorage.setItem(SKIN_KEY, dataURL); } catch (e) { console.warn('Skin too large to remember', e); }
@@ -87,12 +124,33 @@ export function clearStoredSkin() { localStorage.removeItem(SKIN_KEY); }
 export async function storedSkin() {
   const url = localStorage.getItem(SKIN_KEY);
   if (!url) return null;
-  try { return prepareSkin(await loadImage(url)); } catch { return null; }
+  try { return await skinFromDataURL(url); } catch { return null; }
 }
 
 // ---------------------------------------------------------------------------
-// Built-in placeholder skin (an original design), painted procedurally.
+// The default skin (NiamN's), for new visitors and "Use default skin".
+const DEFAULT_SKIN_URL = '/src/default-skin.png';
+let defaultSkinPromise = null;
 export function defaultSkin() {
+  defaultSkinPromise ||= (async () => {
+    try {
+      const res = await fetch(DEFAULT_SKIN_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      await checkSkinBlob(blob);
+      const url = URL.createObjectURL(blob);
+      try { return Object.assign(prepareSkin(await loadImage(url)), { isDefault: true }); } finally { URL.revokeObjectURL(url); }
+    } catch (e) {
+      console.warn('Default skin unavailable, using the built-in one', e);
+      return fallbackSkin();
+    }
+  })();
+  return defaultSkinPromise;
+}
+
+// Fallback placeholder skin (an original design), painted procedurally. Used if the
+// default skin file can't be loaded.
+export function fallbackSkin() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const ctx = c.getContext('2d');

@@ -3,44 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Minecraft VTuber</title>
+  <title>MC Skin VTuber Studio</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' fill='%23e3b08a'/><rect width='8' height='2' fill='%233d2a1e'/><rect x='1' y='4' width='1' height='1' fill='%23fff'/><rect x='2' y='4' width='1' height='1' fill='%233b6fd1'/><rect x='5' y='4' width='1' height='1' fill='%233b6fd1'/><rect x='6' y='4' width='1' height='1' fill='%23fff'/></svg>">
   <script type="importmap">
   {
     "imports": {
-      "three": "/node_modules/three/build/three.module.js",
-      "three/addons/": "/node_modules/three/examples/jsm/",
-      "lil-gui": "/node_modules/lil-gui/dist/lil-gui.esm.js",
-      "@mediapipe/tasks-vision": "/node_modules/@mediapipe/tasks-vision/vision_bundle.mjs"
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/",
+      "lil-gui": "/vendor/lil-gui/dist/lil-gui.esm.js",
+      "@mediapipe/tasks-vision": "/vendor/@mediapipe/tasks-vision/vision_bundle.mjs"
     }
   }
   </script>
-  <link rel="stylesheet" href="/node_modules/lil-gui/dist/lil-gui.min.css">
+  <link rel="stylesheet" href="/vendor/lil-gui/dist/lil-gui.min.css">
   <style>
     :root { color-scheme: dark; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font: 13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; color: #e8e9ee; }
     #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
     #bg { position: fixed; inset: 0; overflow: hidden; display: none; }
     #bg .bg-img, #bg video { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .lil-gui.root { --background-color: #161922ee; --widget-color: #2a2f3d; --hover-color: #343a4b; --focus-color: #3d4458; --number-color: #7fd4c4; --string-color: #f2c57c; --title-background-color: #0f1117; --font-size: 12px; --input-font-size: 12px; --widget-height: 22px; --name-width: 48%; max-height: calc(100vh - 16px); overflow-y: auto; top: 8px !important; right: 8px !important; border-radius: 8px; box-shadow: 0 8px 30px #0008; }
+    /* Settings panel. lil-gui 0.21 marks it .lil-root (older versions: .root). */
+    .lil-gui.lil-root, .lil-gui.root { --background-color: #161922ee; --widget-color: #2a2f3d; --hover-color: #343a4b; --focus-color: #3d4458; --number-color: #7fd4c4; --string-color: #f2c57c; --title-background-color: #0f1117; --font-size: 12px; --input-font-size: 12px; --widget-height: 22px; --name-width: 48%; zoom: var(--ui-scale, 1); max-height: calc((100vh - 16px) / var(--ui-scale, 1)); overflow: hidden; top: 8px !important; right: 8px !important; border-radius: 8px; box-shadow: 0 8px 30px #0008; }
+    .lil-gui input.gui-search { display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 6px; padding: 4px 8px; height: var(--widget-height); border: 0; border-radius: 4px; background: var(--widget-color); color: #eee; font: inherit; font-size: var(--input-font-size); }
+    .lil-gui input.gui-search:focus { outline: 1px solid var(--focus-color); background: var(--focus-color); }
     .hud { position: fixed; z-index: 5; }
-    #preview { left: 12px; bottom: 12px; width: 220px; border-radius: 8px; overflow: hidden; box-shadow: 0 6px 24px #0009; background: #000; display: none; }
-    #preview video { width: 100%; display: block; }
-    #preview { position: fixed; }
-    #preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    #preview.mirror video, #preview.mirror canvas { transform: scaleX(-1); }
+    /* Webcam preview, bottom-left. */
+    #cam-dock { position: fixed; left: 12px; bottom: 12px; z-index: 5; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+    #cam-dock > * { pointer-events: auto; }
+    #cam-dock > .hud { position: relative; }
+    #preview { width: 220px; border-radius: 8px; overflow: hidden; box-shadow: 0 6px 24px #0009; background: #000; display: none; }
+    /* The preview shows the tracked frames on the canvas; the <video> only feeds them (kept playing, not shown). */
+    #preview video { position: absolute; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+    #preview canvas { display: block; width: 100%; height: auto; min-height: 60px; pointer-events: none; }
+    #preview.mirror canvas { transform: scaleX(-1); }
     #preview .tag.lost { color: #f2c57c; }
     #preview .tag { position: absolute; left: 8px; top: 6px; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #000a; }
-    #status { left: 12px; top: 12px; padding: 6px 10px; border-radius: 6px; background: #000a; font-size: 12px; max-width: 46vw; }
+    #status { left: 12px; top: 58px; padding: 6px 10px; border-radius: 6px; background: #000a; font-size: 12px; max-width: 46vw; }
     #status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #777; vertical-align: 0; }
     #status.ok .dot { background: #3ddc84; } #status.warn .dot { background: #f2c57c; } #status.err .dot { background: #ff5d6c; }
-    #toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 14px; border-radius: 6px; background: #000c; opacity: 0; transition: opacity .25s; pointer-events: none; }
+    #toast { z-index: 2100; left: 50%; bottom: 72px; transform: translateX(-50%); padding: 8px 14px; border-radius: 6px; background: #000c; opacity: 0; transition: opacity .25s; pointer-events: none; }
     #toast.show { opacity: 1; }
+    #blink-tip { right: 12px; bottom: 64px; z-index: 1100; display: none; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #000c; font-size: 12px; box-shadow: 0 6px 24px #0009; }
+    #blink-tip.show { display: flex; }
+    #blink-tip button { font: inherit; color: #e8e9ee; background: #2a2f3d; border: 1px solid #3a4152; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+    #blink-tip .x { background: none; border: 0; padding: 2px 4px; }
     #fps { top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 6px; background: #000a; font: 12px/1.3 ui-monospace, Consolas, monospace; display: none; white-space: nowrap; }
+    #version { right: 12px; bottom: 8px; font: 11px/1 ui-monospace, Consolas, monospace; color: #ffffff59; pointer-events: none; }
+    #version:empty { display: none; }
     #fps b { color: #7fd4c4; font-weight: 600; } #fps .sep { color: #555c6e; margin: 0 7px; }
-    #drop { inset: 0; display: none; place-items: center; background: #0d2a26cc; border: 3px dashed #7fd4c4; font-size: 22px; z-index: 20; }
+    #drop { inset: 0; display: none; place-items: center; background: #0d2a26cc; border: 3px dashed #7fd4c4; font-size: 22px; z-index: 2000; }
     #drop.show { display: grid; }
-    #mic { left: 12px; top: 48px; width: 230px; padding: 7px 10px 8px; border-radius: 6px; background: #000a; font-size: 11px; display: none; }
+    #mic { left: 12px; top: 94px; width: 230px; padding: 7px 10px 8px; border-radius: 6px; background: #000a; font-size: 11px; display: none; }
     #mic .bar { position: relative; height: 8px; margin-top: 5px; border-radius: 4px; background: #2a2f3d; overflow: hidden; }
     #mic .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #3ddc84, #f2c57c 70%, #ff5d6c); }
     #mic .tick { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; }
@@ -48,7 +61,8 @@
     #mic .row { display: flex; justify-content: space-between; }
     #mic .meter { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
     #mic .meter .bar { flex: 1; margin-top: 0; }
-    #face-editor { left: 12px; top: 112px; width: 300px; padding: 10px 12px 12px; border-radius: 10px; background: #161922f2; box-shadow: 0 10px 34px #000a; display: none; z-index: 8; max-height: calc(100vh - 130px); overflow-y: auto; }
+    #mic .meter > span { width: 30px; color: #9aa1b2; }
+    #face-editor { left: 12px; top: 150px; width: 300px; padding: 10px 12px 12px; border-radius: 10px; background: #161922f2; box-shadow: 0 10px 34px #000a; display: none; z-index: 1100; max-height: calc(100vh - 130px); overflow-y: auto; }   /* above the settings panel (lil-gui: 1001) */
     #face-editor button, #face-editor select { font: inherit; font-size: 12px; color: #e8e9ee; background: #2a2f3d; border: 1px solid #3a4152; border-radius: 5px; padding: 4px 7px; cursor: pointer; }
     #face-editor button:hover { background: #343a4b; }
     #face-editor button.on { background: #1f5f56; border-color: #7fd4c4; }
@@ -56,6 +70,9 @@
     .fe-head b { font-size: 14px; } .fe-sub { color: #9aa1b2; font-size: 11px; flex: 1; }
     #face-editor .fe-x { padding: 1px 7px; }
     .fe-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .fe-sides { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 6px; }
+    #face-editor .fe-sides button { padding: 3px 0; font-size: 11px; }
+    .fe-sides[hidden] { display: none; }
     .fe-help { margin: 8px 0; color: #b9bfcc; font-size: 11.5px; min-height: 30px; }
     .fe-canvas-wrap { display: grid; place-items: center; padding: 6px; background: repeating-conic-gradient(#232836 0 25%, #1b1f2a 0 50%) 0 0/16px 16px; border-radius: 6px; }
     .fe-canvas-wrap canvas { width: 272px; height: 272px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border-radius: 3px; }
@@ -65,23 +82,107 @@
     .fe-swatches { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
     #face-editor .fe-swatches button { width: 20px; height: 20px; padding: 0; border: 1px solid #0006; border-radius: 4px; }
     .fe-hint { color: #8a91a2; font-size: 11px; margin: 8px 0 0; }
-    body.overlay-mode .lil-gui.root, body.overlay-mode .hud, body.overlay-mode #face-editor { display: none !important; }
+    /* Face designer: a full page over the app (studio.js). */
+    #studio { position: fixed; inset: 0; z-index: 2050; display: none; flex-direction: column; background: #12151c; color: #e8e9ee; }
+    #studio header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: #0f1117; border-bottom: 1px solid #2a2f3d; }
+    #studio header b { font-size: 15px; } #studio .st-gap { flex: 1; }
+    #studio button, #studio select, #studio input[type=number] { font: inherit; font-size: 12px; color: #e8e9ee; background: #2a2f3d; border: 1px solid #3a4152; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+    #studio input[type=number] { width: 48px; cursor: text; }
+    #studio button:hover { background: #343a4b; }
+    #studio button.on { background: #1f5f56; border-color: #7fd4c4; }
+    #studio [hidden] { display: none !important; }
+    .st-body { flex: 1; display: flex; gap: 20px; padding: 16px; overflow: auto; }
+    .st-parts { display: flex; flex-direction: column; gap: 6px; width: 150px; flex: none; }
+    .st-sides { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #2a2f3d; }
+    .st-paint { width: 360px; flex: none; }
+    .st-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+    .st-help, .st-hint { color: #b9bfcc; font-size: 12px; margin: 0 0 10px; }
+    .st-grid-wrap { display: grid; place-items: center; min-height: 200px; padding: 8px; background: #0b0d12; border-radius: 8px; }
+    .st-grid { image-rendering: pixelated; cursor: crosshair; touch-action: none; max-width: 100%; }
+    .st-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+    #studio [data-tool=pick] { display: inline-flex; align-items: center; gap: 5px; }
+    #studio.picking .st-face { cursor: crosshair; }
+    .st-color { width: 34px; height: 28px; padding: 0; border: none; background: none; cursor: pointer; }
+    .st-swatches { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+    #studio .st-swatches button { width: 22px; height: 22px; padding: 0; border: 1px solid #0006; border-radius: 4px; }
+    .st-view { flex: 1; min-width: 300px; max-width: 520px; }
+    .st-face { width: 384px; max-width: 100%; aspect-ratio: 1; image-rendering: pixelated; border-radius: 8px; background: #000; cursor: move; touch-action: none; display: block; margin-bottom: 6px; }
+    .st-opts, .st-test { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #2a2f3d; }
+    .st-f { display: grid; grid-template-columns: 1fr 160px 64px; gap: 8px; align-items: center; font-size: 12px; }
+    .st-f select, .st-f input[type=color] { grid-column: span 2; }
+    .st-f input[type=checkbox] { justify-self: start; }
+    #studio .st-f .st-num { width: 64px; box-sizing: border-box; padding: 3px 4px; cursor: text; color: #7fd4c4; font: 11px ui-monospace, Consolas, monospace; }
+    body.overlay-mode .lil-gui.lil-root, body.overlay-mode .lil-gui.root, body.overlay-mode .hud, body.overlay-mode #face-editor, body.overlay-mode #busy { display: none !important; }
+    /* Top bar: the webcam button. */
+    #topbar { left: 12px; top: 12px; display: flex; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 360px); }
+    #topbar button { font: inherit; font-size: 13px; font-weight: 600; color: #e8e9ee; background: #2a2f3dee; border: 1px solid #3a4152; border-radius: 8px; padding: 7px 12px; min-height: 36px; cursor: pointer; touch-action: manipulation; }
+    #topbar button:hover { background: #343a4b; }
+    #topbar button:disabled { opacity: 0.6; cursor: progress; }
+    #topbar button.on { background: #1f5f56; border-color: #7fd4c4; }
+    /* "Please wait" while the webcam and face tracking start (the first start can pause the page). */
+    /* Calibrate: next to Start webcam, only while the webcam is on. */
+    #btn-cal { display: none; white-space: nowrap; }
+    body.cam-on #btn-cal { display: block; }
+    #busy { position: fixed; inset: 0; z-index: 2000; display: none; place-items: center; background: #0009; }
+    #busy.show { display: grid; }
+    #busy .card { display: flex; gap: 14px; align-items: center; max-width: min(380px, calc(100vw - 48px)); padding: 16px 18px; border-radius: 12px; background: #161922f5; box-shadow: 0 10px 34px #000a; }
+    #busy .card b { font-size: 14px; } #busy .card p { margin: 4px 0 0; color: #b9bfcc; font-size: 12.5px; }
+    #busy .spin { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 3px solid #3a4152; border-top-color: #7fd4c4; animation: busy-spin 0.9s linear infinite; }
+    @keyframes busy-spin { to { transform: rotate(360deg); } }
     body.overlay-mode #stage { cursor: default; }
-    body.hide-ui .lil-gui.root, body.hide-ui .hud:not(#toast):not(.keep) { display: none !important; }
+    body.hide-ui .lil-gui.lil-root, body.hide-ui .lil-gui.root, body.hide-ui .hud:not(#toast):not(.keep) { display: none !important; }
+    /* Hide/show button for touch screens (no H key). Not shown with a mouse, so it never ends up on stream. */
+    #ui-toggle { position: fixed; right: 12px; bottom: 12px; z-index: 1050; min-width: 56px; height: 42px; padding: 0 14px; border-radius: 21px; border: 1px solid #3a4152; background: #000a; color: #e8e9ee; font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; display: none; touch-action: manipulation; }
+    body.hide-ui #ui-toggle { opacity: 0.35; }
+    @media (hover: none) and (pointer: coarse) { #ui-toggle { display: block; } }
+    body.overlay-mode #ui-toggle { display: none !important; }
+    /* Touch screens: Poses button bottom-left (opens a row of pose buttons), across from Hide GUI. Stays with the GUI hidden. */
+    #pose-bar { position: fixed; left: 12px; bottom: 12px; z-index: 1050; max-width: calc(100vw - 112px); display: none; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    #pose-bar::-webkit-scrollbar { display: none; }
+    #pose-list { display: flex; gap: 6px; }
+    #pose-list[hidden] { display: none; }
+    #pose-bar button { flex: none; height: 42px; padding: 0 14px; border-radius: 21px; border: 1px solid #3a4152; background: #000a; color: #e8e9ee; font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; }
+    #pose-bar button.on { background: #1f5f56; border-color: #7fd4c4; }
+    body.hide-ui #poses-btn:not(.on) { opacity: 0.35; }
+    @media (hover: none) and (pointer: coarse) { #pose-bar { display: flex; } #cam-dock { bottom: 64px; } }
+    body.overlay-mode #pose-bar { display: none !important; }
+    /* Small screens: full-width panel, smaller preview and editor. */
+    @media (max-width: 600px) {
+      .lil-gui.lil-root, .lil-gui.root { width: calc((100vw - 16px) / var(--ui-scale, 1)) !important; --width: calc((100vw - 16px) / var(--ui-scale, 1)); max-height: calc(70vh / var(--ui-scale, 1)); --widget-height: 28px; --font-size: 13px; --input-font-size: 14px; }
+      #cam-dock { bottom: 64px; }
+      #preview { max-width: 42vw; }
+      #topbar { top: 50px; max-width: calc(100vw - 24px); }   /* below the panel's title bar */
+      #status { max-width: calc(100vw - 24px); top: 96px; }
+      #face-editor { width: calc(100vw - 48px); max-width: 300px; top: 96px; max-height: calc(100vh - 140px); }
+      #mic { top: auto; bottom: 104px; left: auto; right: 12px; width: 44vw; }
+    }
   </style>
 </head>
 <body>
   <div id="bg"></div>
   <canvas id="stage"></canvas>
+  <div id="topbar" class="hud">
+    <button id="btn-cam" type="button">Start webcam</button>
+    <button id="btn-cal" type="button" title="Look straight at the camera, then press. Keyboard: C">Calibrate</button>
+  </div>
+  <div id="busy" role="status" aria-live="polite">
+    <div class="card"><div class="spin"></div><div><b id="busy-title">Starting your webcam…</b><p id="busy-text"></p></div></div>
+  </div>
   <div id="status" class="hud"><span class="dot"></span><span id="status-text">Loading…</span></div>
   <div id="mic" class="hud">
-    <div class="row"><span>👄 Mouth</span><span id="mic-state">closed</span></div>
-    <div class="meter" data-m="mic" title="Microphone level"><span>🎤</span><div class="bar"><div class="fill"></div><div class="tick quiet"></div><div class="tick loud"></div></div></div>
-    <div class="meter" data-m="face" title="Mouth openness from face tracking"><span>🙂</span><div class="bar"><div class="fill"></div><div class="tick quiet"></div><div class="tick loud"></div></div></div>
+    <div class="row"><span>Mouth</span><span id="mic-state">closed</span></div>
+    <div class="meter" data-m="mic" title="Microphone level"><span>Mic</span><div class="bar"><div class="fill"></div><div class="tick quiet"></div><div class="tick loud"></div></div></div>
+    <div class="meter" data-m="face" title="Mouth openness from face tracking"><span>Face</span><div class="bar"><div class="fill"></div><div class="tick quiet"></div><div class="tick loud"></div></div></div>
   </div>
-  <div id="preview" class="hud"><video id="video" playsinline muted></video><canvas id="overlay"></canvas><span class="tag" id="preview-tag">webcam</span></div>
+  <div id="cam-dock">
+    <div id="preview" class="hud"><video id="video" playsinline muted></video><canvas id="overlay"></canvas><span class="tag" id="preview-tag">webcam</span></div>
+  </div>
   <div id="fps" class="hud"></div>
+  <div id="version" class="hud"></div>
   <div id="toast" class="hud"></div>
+  <div id="blink-tip" class="hud" role="status">Blinking looking strange? <button type="button" class="open">Open the Expression Editor</button><button type="button" class="x" aria-label="Close" title="Close">×</button></div>
+  <div id="pose-bar"><button id="poses-btn" type="button" aria-expanded="false" aria-controls="pose-list">Poses</button><div id="pose-list" hidden></div></div>
+  <button id="ui-toggle" type="button" aria-label="Hide or show the controls" title="Hide / show controls (H)">Hide GUI</button>
   <div id="drop" class="hud">Drop a skin PNG, a background image/video, or a settings file</div>
   <input id="file-skin" type="file" accept="image/png" hidden>
   <input id="file-bg" type="file" accept="image/*,video/*" hidden>

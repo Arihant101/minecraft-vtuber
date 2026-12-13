@@ -1,5 +1,6 @@
-// Talks to the local server: shared state (settings + skin), the shared background
-// file, and a WebSocket that streams live tracking from the control page to OBS overlays.
+// Talks to the local server (npm start / start.bat): shared state (settings + skin), the
+// shared background file, and a WebSocket that streams live tracking from the control page
+// to OBS overlays. The hosted site uses relay.js instead.
 
 export async function fetchState() {
   try {
@@ -41,9 +42,15 @@ export class Link {
     ws.onmessage = (e) => { try { this.onMessage(JSON.parse(e.data)); } catch (err) { console.warn(err); } };
     ws.onclose = () => {
       this.connected = false;
+      if (this.closed) return;
       this.onMessage({ type: 'closed' });
-      setTimeout(() => this.connect(), 1500);   // server restarted? keep trying
+      setTimeout(() => { if (!this.closed) this.connect(); }, 1500);   // server restarted? keep trying
     };
+  }
+
+  close() {
+    this.closed = true;
+    this.ws?.close();
   }
 
   send(msg) {
@@ -59,5 +66,6 @@ export function packPose(p) {
     headYaw: p.headYaw, headPitch: p.headPitch, headRoll: p.headRoll, lean: p.lean,
     blinkL: p.blinkL, blinkR: p.blinkR, mouthLevel: p.mouthLevel, talk: p.talk,
     arms: p.arms && { left: arm(p.arms.left), right: arm(p.arms.right) },
+    expr: p.expr && Object.fromEntries(Object.entries(p.expr).map(([k, v]) => [k, +v.toFixed(2)])),
   };
 }

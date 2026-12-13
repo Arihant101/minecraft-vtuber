@@ -1,16 +1,51 @@
 // Expression faces. Each expression is an 8×8 "patch" over the front of the head:
 // null = keep the skin's pixel, '#rrggbb' = paint this colour there.
-// Patches are applied to whichever layer is visible at that pixel (outer layer wins),
-// then the head is rebuilt from the patched skin, so they work in every render style.
+// Each face paints on one layer (settings.face.layers): 'auto' = whichever layer shows at that
+// pixel (outer wins), 'inner' = the face itself (under sunglasses / masks), 'outer' = the hat
+// layer. Then the head is rebuilt from the patched skin, so they work in every render style.
+
+import { mouthRow } from './facerig.js';
 
 export const FACE_STATES = [
-  { id: 'neutral',    label: '😐 Normal',      help: 'Always applied. Change your default face here without editing the skin file.' },
-  { id: 'blink',      label: '😑 Eyes closed', help: 'Shown when you blink. The left half of the grid is one eye and the right half is the other, so winks work.' },
-  { id: 'mouthQuiet', label: '🙂 Talking',     help: 'Shown while the microphone hears you talking.' },
-  { id: 'mouthLoud',  label: '😮 Loud',        help: 'Shown when you are loud. Leave it empty to reuse the Talking face.' },
+  { id: 'neutral',    label: 'Normal',      help: 'Always applied. Change your default face here without editing the skin file.' },
+  { id: 'blink',      label: 'Eyes closed', help: 'Shown when you blink. The left half of the grid is one eye and the right half is the other, so winks work.' },
+  { id: 'mouthQuiet', label: 'Talking',     help: 'Shown while the microphone hears you talking.' },
+  { id: 'mouthLoud',  label: 'Loud',        help: 'Shown when you are loud. Leave it empty to reuse the Talking face.' },
 ];
 
-export const emptyPatch = () => Array(64).fill(null);
+// A patch is n×n cells over the 8×8-pixel face, row by row: 8×8 on a 64×64 skin, 16×16 on an HD 128×128 one.
+export const emptyPatch = (n = 8) => Array(n * n).fill(null);
+/** Cells per side the editors paint on for this skin: one per texel.
+ * shortcut: capped at 16 (128×128 skins); bigger HD skins paint 2×2+ texels per cell, raise the cap if wanted. */
+export const patchSize = (skin) => 8 * Math.min(skin.scale, 2);
+/** Patch p (any size) as n×n cells, each taking the cell under its top-left corner. Returns p itself if it already is. */
+export function resizePatch(p, n) {
+  const m = Math.round(Math.sqrt(p.length));
+  if (m === n) return p;
+  return Array.from({ length: n * n }, (_, i) => p[Math.floor(Math.floor(i / n) * m / n) * m + Math.floor((i % n) * m / n)]);
+}
+/** owner[key] as an n×n patch to paint on: made, or resized to n (an 8×8 one scaled up looks the same). */
+export const editPatch = (owner, key, n) => (owner[key] = owner[key] ? resizePatch(owner[key], n) : emptyPatch(n));
+
+// Hand-painted faces for the default skin (src/default-skin.png): cell index -> colour.
+// Other skins get faces guessed from the skin instead (autoPatches).
+const DEFAULT_FACE_CELLS = {
+  neutral: {  },
+  blink: { 49: '#f2d2c7', 50: '#f2d2c7', 53: '#f2d2c7', 54: '#f2d2c7' },
+  mouthQuiet: { 59: '#3a1418', 60: '#3a1418' },
+  mouthLoud: { 59: '#7a2530', 60: '#7a2530' },
+  // The Default face under the designed face (inner layer): hides the skin's own eyes and mouth.
+  designed: { 25: '#654144', 26: '#654144', 27: '#654144', 28: '#654144', 29: '#654144', 30: '#654144', 41: '#e8beba', 42: '#e8beba',
+    45: '#e8beba', 46: '#e8beba', 49: '#e8beba', 50: '#f2d2c7', 53: '#f2d2c7', 54: '#e8beba', 61: '#f2d2c7' },
+};
+export function defaultSkinPatches() {
+  const out = {};
+  for (const [state, cells] of Object.entries(DEFAULT_FACE_CELLS)) {
+    out[state] = emptyPatch();
+    for (const [i, c] of Object.entries(cells)) out[state][i] = c;
+  }
+  return out;
+}
 export const isEmpty = (p) => !p || p.every((v) => !v);
 
 const hexToRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -21,23 +56,31 @@ function texel(data, x, y) {
   return [data.data[k], data.data[k + 1], data.data[k + 2], data.data[k + 3]];
 }
 
-/** Is the outer (hat) layer covering face pixel (c, r)? */
-function outerCovers(data, s, c, r, showOuter) {
-  return showOuter && texel(data, (40 + c) * s, (8 + r) * s)[3] >= 128;
-}
+// The six 8×8 sides of the head in the skin file (inner layer; the outer layer is 32 pixels to
+// the right). Left / right are the character's own. Face patches are the front side; the
+// other sides live in settings.face.sides[faceId][side].
+export const HEAD_SIDES = {
+  front: [8, 8], back: [24, 8], left: [16, 8], right: [0, 8], top: [8, 0], bottom: [16, 0],
+};
 
-/** Paint a patch into a copy of the skin. colFilter limits which columns are applied. */
-function applyPatch(data, orig, s, patch, showOuter, colFilter) {
-  if (!patch) return;
-  for (let i = 0; i < 64; i++) {
+/**
+ * Paint a patch onto one side of the head in a copy of the skin, on layer 'auto' | 'inner' | 'outer'.
+ * only(column, row) limits which cells are applied, in skin pixels (0-8) whatever the patch's size.
+ */
+function applyPatch(data, orig, s, patch, showOuter, layer, only, side = 'front') {
+  const m = Math.round(Math.sqrt(patch?.length));
+  if (!(m * m === patch?.length && m <= 128)) return;   // from settings files: only square patches, at most 128×128
+  const [su, sv] = HEAD_SIDES[side], t = (8 * s) / m;   // texels per cell
+  for (let i = 0; i < patch.length; i++) {
     const col = patch[i];
     if (!col) continue;
-    const c = i % 8, r = i >> 3;
-    if (colFilter && !colFilter(c)) continue;
-    const u = (outerCovers(orig, s, c, r, showOuter) ? 40 : 8) + c, v = 8 + r;
+    const c = i % m, r = Math.floor(i / m);
+    if (only && !only((c * 8) / m, (r * 8) / m)) continue;
     const [R, G, B] = hexToRgb(col);
-    for (let y = v * s; y < (v + 1) * s; y++) for (let x = u * s; x < (u + 1) * s; x++) {
-      const k = (y * data.width + x) * 4;
+    for (let y = Math.floor(r * t); y < Math.floor((r + 1) * t); y++) for (let x = Math.floor(c * t); x < Math.floor((c + 1) * t); x++) {
+      // 'auto': the outer layer where it covers this texel, else the inner one.
+      const outer = layer === 'outer' || (layer !== 'inner' && showOuter && texel(orig, (32 + su) * s + x, sv * s + y)[3] >= 128);
+      const k = ((sv * s + y) * data.width + ((outer ? 32 : 0) + su) * s + x) * 4;
       data.data[k] = R; data.data[k + 1] = G; data.data[k + 2] = B; data.data[k + 3] = 255;
     }
   }
@@ -45,29 +88,50 @@ function applyPatch(data, orig, s, patch, showOuter, colFilter) {
 
 /**
  * Skin pixels for one expression state.
- * state: { eyeR: bool (character's right eye = left half of grid), eyeL: bool, mouth: 0|1|2 }
+ * state: { eyeR: bool (character's right eye = left half of grid), eyeL: bool, mouth: 0|1|2,
+ *   designedEyes, designedMouth: bool (under the designed eyes / mouth: the Default face replaces the Normal one there) }
  */
 export function composeState(skin, settings, state) {
   const src = skin.data, s = skin.scale, showOuter = settings.model.showOuter;
   const out = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height);
   const P = settings.face.patches || {};
-  applyPatch(out, src, s, P.neutral, showOuter);
-  if (state.eyeR) applyPatch(out, src, s, P.blink, showOuter, (c) => c < 4);
-  if (state.eyeL) applyPatch(out, src, s, P.blink, showOuter, (c) => c >= 4);
+  const layer = (id) => settings.face.layers?.[id] || 'auto';
+  // The rest of the head (whole-head editing): every side but the front.
+  const sides = (id) => {
+    for (const [side, patch] of Object.entries(settings.face.sides?.[id] || {})) {
+      if (side !== 'front' && HEAD_SIDES[side]) applyPatch(out, src, s, patch, showOuter, layer(id), null, side);
+    }
+  };
+  const dE = !!state.designedEyes, dM = !!state.designedMouth;
+  if (dE === dM) applyPatch(out, src, s, P[dE ? 'designed' : 'neutral'], showOuter, layer(dE ? 'designed' : 'neutral'));
+  else {   // one part designed: the Default face on its rows, the Normal face on the other part's
+    const row = mouthRow(settings.face.rig), designedRow = (c, r) => (r >= row) === dM;
+    applyPatch(out, src, s, P.designed, showOuter, layer('designed'), designedRow);
+    applyPatch(out, src, s, P.neutral, showOuter, layer('neutral'), (c, r) => !designedRow(c, r));
+  }
+  sides('neutral');
+  if (state.eyeR) applyPatch(out, src, s, P.blink, showOuter, layer('blink'), (c) => c < 4);
+  if (state.eyeL) applyPatch(out, src, s, P.blink, showOuter, layer('blink'), (c) => c >= 4);
+  if (state.eyeR || state.eyeL) sides('blink');
   if (state.mouth) {
-    const p = state.mouth === 2 && !isEmpty(P.mouthLoud) ? P.mouthLoud : P.mouthQuiet;
-    applyPatch(out, src, s, p, showOuter);
+    const id = state.mouth === 2 && !isEmpty(P.mouthLoud) ? 'mouthLoud' : 'mouthQuiet';
+    applyPatch(out, src, s, P[id], showOuter, layer(id));
+    sides(id);
   }
   return out;
 }
 
-/** The visible front face (8s × 8s texels) of composed skin data, as ImageData. */
-export function visibleFace(data, s, showOuter) {
-  const n = 8 * s;
+/**
+ * One side of the head (8s × 8s texels; the front by default) of composed skin data, as ImageData:
+ * as it shows ('auto'), the inner layer alone, or the outer layer (the inner one where the outer is empty).
+ */
+export function visibleFace(data, s, showOuter, layer = 'auto', side = 'front') {
+  const n = 8 * s, [su, sv] = HEAD_SIDES[side];
   const img = new ImageData(n, n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const o = texel(data, 40 * s + x, 8 * s + y);
-    const px = showOuter && o[3] >= 128 ? o : texel(data, 8 * s + x, 8 * s + y);
+    const o = texel(data, (32 + su) * s + x, sv * s + y);
+    const useOuter = layer === 'outer' || (layer === 'auto' && showOuter);
+    const px = useOuter && o[3] >= 128 ? o : texel(data, su * s + x, sv * s + y);
     const k = (y * n + x) * 4;
     img.data[k] = px[0]; img.data[k + 1] = px[1]; img.data[k + 2] = px[2]; img.data[k + 3] = 255;
   }
@@ -87,27 +151,32 @@ function faceGrid(skin, showOuter) {
   return g;
 }
 
-/** Distinct colours on the face, most common first (for the editor palette). */
+/** Distinct colours on the face, most common first (for the editor palette). Every texel, so HD details count. */
 export function facePalette(skin, showOuter) {
-  const counts = new Map();
-  for (const row of faceGrid(skin, showOuter)) for (const rgb of row) {
-    const h = rgbToHex(...rgb);
+  const counts = new Map(), d = visibleFace(skin.data, skin.scale, showOuter).data;
+  for (let k = 0; k < d.length; k += 4) {
+    const h = rgbToHex(d[k], d[k + 1], d[k + 2]);
     counts.set(h, (counts.get(h) || 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
 }
 
-/** Guess where the eyes and mouth are and make starter expression faces. */
-export function autoPatches(skin, showOuter) {
-  const g = faceGrid(skin, showOuter);
-  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  // Skin tone = most common colour in the lower 6 rows.
+/** Skin tone as [r, g, b]: the most common colour in the lower 6 rows of the face. */
+function toneOf(g) {
   const counts = new Map();
   for (let r = 2; r < 8; r++) for (let c = 0; c < 8; c++) {
     const k = g[r][c].join(',');
     counts.set(k, (counts.get(k) || 0) + 1);
   }
-  const skinTone = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
+}
+export const skinTone = (skin, showOuter) => rgbToHex(...toneOf(faceGrid(skin, showOuter)));
+
+/** Guess where the eyes and mouth are and make starter expression faces. */
+export function autoPatches(skin, showOuter) {
+  const g = faceGrid(skin, showOuter);
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const skinTone = toneOf(g);
   const isSkin = (rgb) => dist(rgb, skinTone) < 45;
   const whiteish = (rgb) => Math.min(...rgb) > 170 && Math.max(...rgb) - Math.min(...rgb) < 60;
 

@@ -9,7 +9,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem Open the control page in its own browser window that keeps running at full speed
+rem Open the control page in its own browser window (normal tabs) that keeps running at full speed
 rem when it's covered, e.g. by a fullscreen game. Normally Windows tells the browser the
 rem window is hidden and the browser throttles or pauses it. These flags only take effect
 rem in a separate browser profile (data\browser), so it gets its own window and process.
@@ -21,7 +21,7 @@ if not defined BROWSER if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\
 if not defined BROWSER if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "BROWSER=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
 
 if defined BROWSER (
-  start "" "%BROWSER%" --app=%URL% --user-data-dir="%~dp0data\browser" --no-first-run --no-default-browser-check ^
+  start "" "%BROWSER%" %URL% --user-data-dir="%~dp0data\browser" --no-first-run --no-default-browser-check ^
     --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows ^
     --disable-renderer-backgrounding --disable-background-timer-throttling ^
     --autoplay-policy=no-user-gesture-required

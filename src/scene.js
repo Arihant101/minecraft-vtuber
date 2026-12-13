@@ -8,6 +8,20 @@ export const CAMERA_PRESETS = {
   full:  { pos: [0, 18, 100], target: [0, 16, 0] },
 };
 
+// Camera follow: the camera's place is stored relative to the head as if it faced forward, then turned with it.
+/** The head's turn: yaw and pitch in the head's rotation order (model.js), without roll or the talking nod. */
+export const headTurn = (pose) => new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.headPitch || 0, pose.headYaw || 0, 0, 'YXZ'));
+/** { pos, target } relative to the head at pivot turned by q, as if it faced forward. */
+export function anchorView(pos, target, pivot, q) {
+  const inv = q.clone().invert(), local = (v) => v.clone().sub(pivot).applyQuaternion(inv).toArray().map((n) => +n.toFixed(3));
+  return { pos: local(pos), target: local(target) };
+}
+/** Move pos and target (Vector3s, in place) to where view puts them for the head at pivot turned by q. */
+export function placeView(view, pivot, q, pos, target) {
+  pos.fromArray(view.pos).applyQuaternion(q).add(pivot);
+  target.fromArray(view.target).applyQuaternion(q).add(pivot);
+}
+
 export class Stage {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -103,6 +117,9 @@ export class Stage {
       light.intensity = cfg.enabled === false ? 0 : cfg.intensity;
       light.position.set(cfg.x, cfg.y, cfg.z);
       light.castShadow = L.shadows && !!cfg.castShadow;
+      // How dark shadows get. Full strength turns the dips in the 3D outer layer (e.g. between
+      // strands of hair) nearly black; a bit lighter keeps the depth without that.
+      light.shadow.intensity = L.shadowStrength ?? 0.55;
       const size = s.perf.shadowSize;
       if (light.shadow.mapSize.x !== size) {
         light.shadow.mapSize.set(size, size);
