@@ -211,6 +211,10 @@ function bindSkin(mesh, group, bones) {
   mesh.bind(new THREE.Skeleton(bones));
   group.remove(mesh);
 }
+// Cape: a 10×16×1 box, texture at (0,0) of a 64×32 cape image. Built facing +Z and
+// turned around, so the texture's front (the design) faces away from the back.
+const CAPE_DEF = { size: [10, 16, 1], uv: [0, 0], outer: [0, 0], min: [-5, -16, 0], inflate: 0 };
+const DEG = Math.PI / 180;
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _elbowIdle = new THREE.Quaternion();
@@ -224,6 +228,7 @@ export class Avatar {
     this.groups = {
       rightLeg: new THREE.Group(), leftLeg: new THREE.Group(), torso: new THREE.Group(),
       body: new THREE.Group(), rightArm: new THREE.Group(), leftArm: new THREE.Group(), head: new THREE.Group(),
+      cape: new THREE.Group(),
     };
     const g = this.groups;
     g.rightLeg.position.set(-2, 12, 0);
@@ -231,7 +236,10 @@ export class Avatar {
     g.torso.position.set(0, 12, 0);
     g.head.position.set(0, 12, 0);
     this.root.add(g.rightLeg, g.leftLeg, g.torso);
-    g.torso.add(g.body, g.rightArm, g.leftArm, g.head);
+    g.torso.add(g.body, g.rightArm, g.leftArm, g.head, g.cape);
+    g.cape.position.set(0, 12, -2);              // hangs from the top of the back
+    this.cape = null;
+    this.capeSim = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, t: null };
     this.meshes = {};
     this.faceCache = new Map();
     this.faceKey = null;
@@ -299,9 +307,55 @@ export class Avatar {
       this.groups[name].add(mesh);
     }
     this.setFace({ eyeR: false, eyeL: false, mouth: 0 });
+    this.buildCape();
     this.applyMaterial(settings);
     this.groups.rightLeg.visible = this.groups.leftLeg.visible = m.showLegs;
     this.root.scale.setScalar(m.scale);
+  }
+
+  /** cape: result of prepareCape(), or null for no cape. */
+  setCape(cape) {
+    this.cape = cape;
+    this.buildCape();
+    if (this.settings) this.applyMaterial(this.settings);
+  }
+
+  buildCape() {
+    const old = this.meshes.cape;
+    if (old) { old.geometry.dispose(); old.parent.remove(old); delete this.meshes.cape; }
+    if (!this.cape || !this.opts) return;
+    const geo = buildPart(CAPE_DEF, this.cape, { ...this.opts, showOuter: false });
+    const mesh = new THREE.Mesh(geo, this.material);
+    mesh.rotation.y = Math.PI;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.name = 'cape';
+    this.meshes.cape = mesh;
+    this.groups.cape.add(mesh);
+  }
+
+  /** Spring-damped cape swing: reacts to body turns, lean and breathing. */
+  updateCape(t, settings) {
+    const g = this.groups, c = settings.cape, sim = this.capeSim;
+    if (!this.meshes.cape) return;
+    const dt = sim.t === null ? 0 : Math.min(0.1, Math.max(0, t - sim.t));
+    sim.t = t;
+    const yaw = g.torso.rotation.y;
+    const yawVel = dt > 0 ? (yaw - sim.yaw) / dt : 0;
+    sim.yaw = yaw;
+    const k = c.physics;
+    const sway = settings.animation.idleSway;
+    // Outward angle: rest tilt + a gentle idle flutter + a kick when the body turns.
+    const tx = c.tilt * DEG + Math.sin(t * 1.3) * 0.025 * sway * k + Math.min(Math.abs(yawVel) * 0.12 * k, 0.6);
+    // Sideways: trails behind turns, and stays hanging down when the body leans.
+    const tz = THREE.MathUtils.clamp(-yawVel * 0.1 * k, -0.5, 0.5) - g.torso.rotation.z * 0.85;
+    if (k <= 0 || dt === 0) { sim.x = tx; sim.z = tz; sim.vx = sim.vz = 0; }
+    else {
+      const stiff = 60, damp = 9;
+      sim.vx += ((tx - sim.x) * stiff - sim.vx * damp) * dt; sim.x += sim.vx * dt;
+      sim.vz += ((tz - sim.z) * stiff - sim.vz * damp) * dt; sim.z += sim.vz * dt;
+    }
+    sim.x = Math.max(sim.x, 1 * DEG);   // never swing into the body
+    g.cape.rotation.set(sim.x, 0, sim.z);
   }
 
   applyMaterial(settings) {
@@ -385,6 +439,9 @@ export class Avatar {
     // The designed face takes over the eyes and mouth, over the skin with its Default face (not the Normal one).
     const rig = settings.face.rig;
     const noMouth = !!settings.audio?.mouthOff;   // Disable mouth: the skin's own mouth, nothing drawn over it
+    g.cape.visible = settings.cape.show;
+    this.updateCape(t, settings);
+
     this.faceRig.update(rig, rigInput(pose), this.tone, settings.model, noMouth);
     const eyes = !!rig?.useEyes, mouth = !!rig?.useMouth && !noMouth;
     this.setFace({ eyeR: !eyes && pose.blinkR, eyeL: !eyes && pose.blinkL, mouth: mouth ? 0 : pose.mouthLevel, designedEyes: eyes, designedMouth: mouth });

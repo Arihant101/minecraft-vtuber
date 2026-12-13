@@ -65,6 +65,7 @@ Pull or download the new version, run `npm install` again, then restart. Your se
 ## Using it
 - **Skin:** drag a skin PNG onto the page or use *Upload skin PNG*. 64×64, legacy 64×32 and HD skins all work, and slim
   arms are detected automatically.
+- **Cape:** *Cape → Choose cape…* opens a menu of the official capes (Migrator, Vanilla, MINECON, Mojang and more) with previews and a search box. *Upload cape PNG…* uses your own: 64×32 (vanilla layout) and HD multiples, 46×22 (OptiFine) and 22×17 all work. *Hang angle* and *Swing* control how the cape sits and how much it swings when you turn. **The official cape list needs an internet connection**: capes are downloaded from Mojang's servers the first time you pick or preview them and cached in `data/capes/`, so ones you've used keep working offline. Offline, the menu still opens straight away and shows cached capes. **Uploaded capes work fully offline.** Dropping a 46×22 or 22×17 cape PNG onto the page works too; a 64×32 cape is the same size as an old-style skin, so use *Upload cape PNG…* for those.
 - **Tracking:** press **Start webcam**, look straight at the camera, then press **Calibrate** (or **C**).
 - **Faces:** *Expressions → Open face editor* paints the face for *Normal*, *Eyes closed*, *Talking* and *Loud*.
 - **Face designer:** *Expressions → Open face designer* builds a Story Mode-style face from separate parts: eyes, pupils
@@ -109,6 +110,7 @@ the MC Skin VTuber Studio app.
 ## Files
 - `server.js`: local server. It serves the page, stores shared state in `data/` and relays tracking to the OBS overlay
 - `src/`: the page (tracking, model, face designer, UI), shared with the MC Skin VTuber Studio app
+- `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes
 - `scripts/get-models.js`: downloads the tracking models into `models/` (run by `npm install`)
 - `scripts/check-*.mjs`: the tests
 - `start.bat`: Windows launcher (installs, starts the server, opens the full-speed browser window)

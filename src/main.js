@@ -18,6 +18,8 @@ import { PosePlayer, POSES } from './poses.js';
 import { Background, loadBackgroundFile, saveBackgroundFile } from './background.js';
 import { fetchState, fetchBackground, uploadBackground, deleteBackground, Link, packPose } from './sync.js';
 import { skinFromDataURL } from './skin.js';
+import { capeFromFile, capeFromHash, capeFromDataURL, storeCape, storedCape } from './cape.js';
+import { CapePicker } from './capepicker.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -103,10 +105,15 @@ class App {
     }
     this.skin ||= (OVERLAY ? null : await storedSkin()) || await defaultSkin();
     if (!OVERLAY) this.defaultSkinURL = (await defaultSkin()).dataURL;   // to recognise it when saved elsewhere
+    // Cape: same idea (null = no cape).
+    if (remote && 'cape' in remote) {
+      this.cape = remote.cape && DATA_IMAGE.test(remote.cape) ? await capeFromDataURL(remote.cape).catch(() => null) : null;
+      if (!OVERLAY) storeCape(this.cape?.dataURL ?? null);
+    } else this.cape = OVERLAY ? null : await storedCape();
     if (!this.settings.face.patches) this.regenerateFaces(true);
     if (!OVERLAY) this.fitDefaultFace();   // the overlay can't tell the default skin: it shows what it's sent
     if (firstVisit) this.newInstallDefaults();
-    if (!OVERLAY) { this.editor = new FaceEditor(this); this.studio = new FaceStudio(this); }
+    if (!OVERLAY) { this.editor = new FaceEditor(this); this.studio = new FaceStudio(this); this.capePicker = new CapePicker(this); }
     this.rebuildModel();
     this.built = true;
     this.applyLighting();
@@ -220,16 +227,20 @@ class App {
   async applyRemoteState(state) {
     if (!state?.settings) return;
     const next = mergeImported(state.settings);
-    let skinChanged = false;
+    let skinChanged = false, capeChanged = false;
     if (state.skin && DATA_IMAGE.test(state.skin) && state.skin !== this.skin?.dataURL) {
       this.skin = await skinFromDataURL(state.skin);
       skinChanged = true;
+    }
+    if ('cape' in state && (state.cape || null) !== (this.cape?.dataURL ?? null)) {
+      this.cape = state.cape && DATA_IMAGE.test(state.cape) ? await capeFromDataURL(state.cape).catch(() => null) : null;
+      capeChanged = true;
     }
     const key = (s) => JSON.stringify([s.model, s.face, s.skin.arms]);
     const rebuild = skinChanged || key(next) !== key(this.settings);
     const camChanged = JSON.stringify(next.scene.camera) !== JSON.stringify(this.settings.scene.camera);
     this.settings = next;
-    if (rebuild) this.rebuildModel(); else this.avatar.settings = next;
+    if (rebuild) this.rebuildModel(); else { this.avatar.settings = next; if (capeChanged) this.avatar.setCape(this.cape); }
     this.applyLighting(); this.applyScene(); this.applyPerf();
     if (camChanged && next.scene.camera) this.stage.setCamera(next.scene.camera);
   }
@@ -244,7 +255,7 @@ class App {
   pushState(now = false) {
     if (this.overlay || !this.link) return;
     clearTimeout(this._pushT);
-    const go = () => this.link?.send({ type: 'state', state: { settings: this.settings, skin: this.skin.dataURL } });
+    const go = () => this.link?.send({ type: 'state', state: { settings: this.settings, skin: this.skin.dataURL, cape: this.cape?.dataURL ?? null } });
     if (now) go(); else this._pushT = setTimeout(go, 250);
   }
 
@@ -430,6 +441,7 @@ class App {
 
   // ---------------------------------------------------------------- model / scene
   rebuildModel() {
+    this.avatar.cape = this.cape;
     this.avatar.build(this.skin, this.settings);
     this.editor?.refresh();
   }
@@ -527,6 +539,27 @@ class App {
   }
   pickSkinFile() { $('file-skin').click(); }
 
+  // ---------------------------------------------------------------- capes
+  /** cape: prepareCape() result or null. id: 'none' | 'custom' | official texture hash. */
+  setCape(cape, id, name) {
+    this.cape = cape;
+    Object.assign(this.settings.cape, { id: cape ? id : 'none', name: cape ? name : '', show: cape ? true : this.settings.cape.show });
+    storeCape(cape?.dataURL ?? null);
+    this.avatar.setCape(cape);
+    this.save(); this.refreshGui();
+    this.capePicker?.refresh();
+    this.toast(cape ? `Cape: ${name}` : 'Cape removed');
+  }
+  removeCape() { this.setCape(null); }
+  pickCapeFile() { $('file-cape').click(); }
+  async loadCapeFile(file) {
+    try { this.setCape(await capeFromFile(file), 'custom', file.name.replace(/\.png$/i, '')); } catch (e) { this.toast(e.message, true); }
+  }
+  async useOfficialCape(entry) {
+    try { this.setCape(await capeFromHash(entry.hash), entry.hash, entry.name); }
+    catch { this.toast(`Couldn't download the ${entry.name} cape. Is this PC online?`, true); }
+  }
+
   // ---------------------------------------------------------------- background image
   pickBackgroundFile() { $('file-bg').click(); }
   async setBackgroundFile(file) {
@@ -556,7 +589,11 @@ class App {
     if (file.type.startsWith('video/')) return this.setBackgroundFile(file);
     try { this.setSkin(await skinFromFile(file), file.name); }
     catch (e) {
-      if (/Not a Minecraft skin/.test(e.message)) return this.setBackgroundFile(file);
+      if (/Not a Minecraft skin/.test(e.message)) {
+        // Cape-only formats (46×22, 22×17) aren't skins; 64×32 capes need the cape button.
+        try { return this.setCape(await capeFromFile(file), 'custom', file.name.replace(/\.png$/i, '')); } catch {}
+        return this.setBackgroundFile(file);
+      }
       this.toast(e.message, true);
     }
   }
@@ -782,7 +819,7 @@ class App {
   async exportSettings() {
     const name = 'mc-skin-vtuber-studio';
     // 'minecraft-vtuber' is the file format's id, shared with the website: keep it so files move both ways.
-    const out = { app: 'minecraft-vtuber', version: 2, name, settings: this.settings, skin: this.skin.dataURL };
+    const out = { app: 'minecraft-vtuber', version: 2, name, settings: this.settings, skin: this.skin.dataURL, cape: this.cape?.dataURL ?? null };
     // Include an uploaded background if it's a reasonable size.
     if (this.bg.blob && this.bg.blob.size <= 20e6) {
       out.background = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(this.bg.blob); });
@@ -808,6 +845,7 @@ class App {
       const bg = json.background ? await (await fetch(json.background)).blob() : null;
       Object.assign(this.settings, imported);
       if (skin) { this.skin = skin; storeSkin(skin.dataURL); }
+      if ('cape' in json) storeCape(json.cape && DATA_IMAGE.test(json.cape) ? json.cape : null);
       if (bg) {
         await saveBackgroundFile(bg);
         if (this.serverSync) await uploadBackground(bg).catch(() => {});
@@ -846,6 +884,7 @@ class App {
     $('btn-cam').addEventListener('click', () => this.toggleCamera());
     $('btn-cal').addEventListener('click', () => this.calibrate());
     $('file-skin').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.loadSkinFile(f); e.target.value = ''; });
+    $('file-cape').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.loadCapeFile(f); e.target.value = ''; });
     $('file-settings').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.applyImported(f); e.target.value = ''; });
     $('file-bg').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.setBackgroundFile(f); e.target.value = ''; });
     let depth = 0;

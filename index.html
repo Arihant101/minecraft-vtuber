@@ -82,6 +82,18 @@
     .fe-swatches { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
     #face-editor .fe-swatches button { width: 20px; height: 20px; padding: 0; border: 1px solid #0006; border-radius: 4px; }
     .fe-hint { color: #8a91a2; font-size: 11px; margin: 8px 0 0; }
+    #cape-picker { right: 340px; top: 12px; width: 330px; padding: 10px 12px 12px; border-radius: 10px; background: #161922f2; box-shadow: 0 10px 34px #000a; display: none; z-index: 8; max-height: calc(100vh - 40px); overflow: auto; position: fixed; }
+    #cape-picker button { font: inherit; color: #e8e9ee; background: #2a2f3d; border: 1px solid #3a4152; border-radius: 6px; cursor: pointer; }
+    #cape-picker .fe-x { padding: 1px 7px; }
+    .cp-search { width: 100%; box-sizing: border-box; font: inherit; color: #e8e9ee; background: #2a2f3d; border: 1px solid #3a4152; border-radius: 6px; padding: 5px 8px; margin-bottom: 8px; }
+    .cp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    #cape-picker .cp-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 3px 5px; font-size: 10.5px; line-height: 1.15; }
+    #cape-picker .cp-tile:hover { background: #343a4b; }
+    #cape-picker .cp-tile.on { background: #1f5f56; border-color: #7fd4c4; }
+    #cape-picker .cp-tile:disabled { opacity: .35; cursor: wait; }
+    .cp-tile canvas, .cp-icon { width: 30px; height: 48px; image-rendering: pixelated; }
+    .cp-icon { display: grid; place-items: center; font-size: 20px; border: 1px dashed #4a5266; border-radius: 3px; box-sizing: border-box; }
+    .cp-tile span { overflow-wrap: anywhere; }
     /* Face designer: a full page over the app (studio.js). */
     #studio { position: fixed; inset: 0; z-index: 2050; display: none; flex-direction: column; background: #12151c; color: #e8e9ee; }
     #studio header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: #0f1117; border-bottom: 1px solid #2a2f3d; }
@@ -112,7 +124,7 @@
     .st-f select, .st-f input[type=color] { grid-column: span 2; }
     .st-f input[type=checkbox] { justify-self: start; }
     #studio .st-f .st-num { width: 64px; box-sizing: border-box; padding: 3px 4px; cursor: text; color: #7fd4c4; font: 11px ui-monospace, Consolas, monospace; }
-    body.overlay-mode .lil-gui.lil-root, body.overlay-mode .lil-gui.root, body.overlay-mode .hud, body.overlay-mode #face-editor, body.overlay-mode #busy { display: none !important; }
+    body.overlay-mode .lil-gui.lil-root, body.overlay-mode .lil-gui.root, body.overlay-mode .hud, body.overlay-mode #face-editor, body.overlay-mode #cape-picker, body.overlay-mode #busy { display: none !important; }
     /* Top bar: the webcam button. */
     #topbar { left: 12px; top: 12px; display: flex; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 360px); }
     #topbar button { font: inherit; font-size: 13px; font-weight: 600; color: #e8e9ee; background: #2a2f3dee; border: 1px solid #3a4152; border-radius: 8px; padding: 7px 12px; min-height: 36px; cursor: pointer; touch-action: manipulation; }
@@ -130,7 +142,7 @@
     #busy .spin { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 3px solid #3a4152; border-top-color: #7fd4c4; animation: busy-spin 0.9s linear infinite; }
     @keyframes busy-spin { to { transform: rotate(360deg); } }
     body.overlay-mode #stage { cursor: default; }
-    body.hide-ui .lil-gui.lil-root, body.hide-ui .lil-gui.root, body.hide-ui .hud:not(#toast):not(.keep) { display: none !important; }
+    body.hide-ui .lil-gui.lil-root, body.hide-ui .lil-gui.root, body.hide-ui #cape-picker, body.hide-ui .hud:not(#toast):not(.keep) { display: none !important; }
     /* Hide/show button for touch screens (no H key). Not shown with a mouse, so it never ends up on stream. */
     #ui-toggle { position: fixed; right: 12px; bottom: 12px; z-index: 1050; min-width: 56px; height: 42px; padding: 0 14px; border-radius: 21px; border: 1px solid #3a4152; background: #000a; color: #e8e9ee; font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; display: none; touch-action: manipulation; }
     body.hide-ui #ui-toggle { opacity: 0.35; }
@@ -183,8 +195,10 @@
   <div id="blink-tip" class="hud" role="status">Blinking looking strange? <button type="button" class="open">Open the Expression Editor</button><button type="button" class="x" aria-label="Close" title="Close">×</button></div>
   <div id="pose-bar"><button id="poses-btn" type="button" aria-expanded="false" aria-controls="pose-list">Poses</button><div id="pose-list" hidden></div></div>
   <button id="ui-toggle" type="button" aria-label="Hide or show the controls" title="Hide / show controls (H)">Hide GUI</button>
-  <div id="drop" class="hud">Drop a skin PNG, a background image/video, or a settings file</div>
+  <div id="drop" class="hud">Drop a skin PNG, a cape, a background image/video, or a settings file</div>
   <input id="file-skin" type="file" accept="image/png" hidden>
+  <div id="cape-picker"></div>
+  <input id="file-cape" type="file" accept="image/png" hidden>
   <input id="file-bg" type="file" accept="image/*,video/*" hidden>
   <input id="file-settings" type="file" accept="application/json,.json" hidden>
   <script type="module" src="/src/main.js"></script>
