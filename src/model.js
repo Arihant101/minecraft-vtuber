@@ -346,8 +346,8 @@ export class Avatar {
     const sway = settings.animation.idleSway;
     // Outward angle: rest tilt + a gentle idle flutter + a kick when the body turns.
     const tx = c.tilt * DEG + Math.sin(t * 1.3) * 0.025 * sway * k + Math.min(Math.abs(yawVel) * 0.12 * k, 0.6);
-    // Sideways: trails behind turns, and stays hanging down when the body leans.
-    const tz = THREE.MathUtils.clamp(-yawVel * 0.1 * k, -0.5, 0.5) - g.torso.rotation.z * 0.85;
+    // Sideways: trails behind turns. The cape hangs off the torso, so it leans with the back.
+    const tz = THREE.MathUtils.clamp(-yawVel * 0.1 * k, -0.5, 0.5);
     if (k <= 0 || dt === 0) { sim.x = tx; sim.z = tz; sim.vx = sim.vz = 0; }
     else {
       const stiff = 60, damp = 9;
@@ -356,6 +356,8 @@ export class Avatar {
     }
     sim.x = Math.max(sim.x, 1 * DEG);   // never swing into the body
     g.cape.rotation.set(sim.x, 0, sim.z);
+    // Stretched rather than rebuilt: the texture layout assumes a 1-pixel-deep box. The front stays on the back.
+    this.meshes.cape.scale.z = Math.max(c.thickness, 0.01);   // a scale of 0 breaks the lighting (normals can't be computed)
   }
 
   applyMaterial(settings) {

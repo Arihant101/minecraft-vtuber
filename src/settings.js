@@ -19,6 +19,7 @@ export const DEFAULTS = () => ({
     name: '',
     show: true,
     tilt: 6,                 // degrees the cape hangs away from the back
+    thickness: 1,            // MC pixels deep (vanilla: 1)
     physics: 1.0,            // 0 = stiff, higher = swings more
   },
   model: {

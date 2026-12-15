@@ -141,7 +141,6 @@ async function handleCape(res, hash) {
   if (!fs.existsSync(file)) {
     // Only capes from the catalog are downloaded, so data/capes/ can't grow past the
     // list of official capes (a few dozen ~1 KB files) however many ids are requested.
-    // The built-in list is checked first, so most capes never wait on MineSkin.
     // Checked against the list already in memory or on disk, so this never waits on MineSkin.
     if (!knownCapes().some((c) => c.hash === hash)) return send(res, 404, 'Unknown cape');
     if ((capeMissing.get(hash) || 0) > Date.now()) return send(res, 502, 'Cape unavailable (failed recently)');
@@ -211,7 +210,7 @@ const knownCapes = () => mergeCapes(builtinCapes(), savedLiveCapes());
  */
 async function capeCatalog() {
   if (!isOffline()) await Promise.race([mineskinCapes(), new Promise((r) => setTimeout(r, 1500))]);
-  return mergeCapes(builtinCapes(), savedLiveCapes());
+  return knownCapes();
 }
 function mergeCapes(builtin, live) {
   const seen = new Set(builtin.map((c) => c.hash));

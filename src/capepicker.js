@@ -49,7 +49,7 @@ export class CapePicker {
     try { catalog = await fetchCapeCatalog(); }
     catch (e) { this.statusEl.textContent = e.message; this.loaded = false; return; }
     // Offline: only capes already downloaded are shown, so nothing waits on the network.
-    let offline = catalog.offline;
+    const offline = catalog.offline;
     const list = offline ? catalog.capes.filter((c) => c.cached) : catalog.capes;
     let ok = 0, failed = 0;
     this.statusEl.textContent = offline ? '' : 'Loading capes…';
@@ -61,11 +61,10 @@ export class CapePicker {
         b.disabled = false; ok++;
       } catch {
         b.remove(); failed++;   // wrong/retired hash or offline
-        if (!entry.cached) offline ||= ok === 0;
       }
     }));
     // Try the full list again next time the menu opens, in case the connection is back.
-    if (offline) this.loaded = false;
+    if (offline || !ok) this.loaded = false;
     this.statusEl.textContent = offline
       ? `No internet connection${ok ? `: showing ${ok} saved cape${ok === 1 ? '' : 's'}` : ''}. The official cape list needs the internet; uploaded capes work offline.`
       : ok

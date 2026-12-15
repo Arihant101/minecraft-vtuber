@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "postinstall": "node scripts/get-models.js",
-    "check": "node scripts/check-poses.mjs && node scripts/check-relay.mjs && node scripts/check-face.mjs && node scripts/check-follow.mjs"
+    "check": "node scripts/check-poses.mjs && node scripts/check-relay.mjs && node scripts/check-face.mjs && node scripts/check-follow.mjs && node scripts/check-cape.mjs"
   },
   "type": "commonjs",
   "dependencies": {

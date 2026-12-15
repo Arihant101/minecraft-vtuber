@@ -1,23 +1,29 @@
 // Capes: official ones (via the local server's cache of textures.minecraft.net)
 // and your own uploads. Cape textures use Minecraft's cape layout: a 10×16×1 box
 // at (0,0), so the outside face is the 10×16 block at (1,1).
-import { loadImage } from './skin.js';
+import { loadImage, MAX_SKIN_SIZE } from './skin.js';
 
 const CAPE_KEY = 'mcvt.cape.v1';
 
 /**
- * Accepts the usual cape formats:
+ * Texels per MC pixel for the usual cape formats, or 0 if it isn't one:
  *   64×32 (vanilla) and HD multiples, 46×22 (OptiFine-style) and multiples, 22×17 (cape only).
- * Result: { canvas, data (ImageData), scale (texels per MC pixel), dataURL }
+ * Same size limit as skins (64×32 layout up to MAX_SKIN_SIZE wide), so a big 2:1 photo is never a cape.
  */
-export function prepareCape(img) {
-  const w = img.naturalWidth || img.width;
-  const h = img.naturalHeight || img.height;
+export function capeScale(w, h) {
   let scale = 0;
   if (w % 64 === 0 && h * 2 === w) scale = w / 64;
   else if (w % 46 === 0 && h * 46 === w * 22) scale = w / 46;
   else if (w % 22 === 0 && h * 22 === w * 17) scale = w / 22;
-  if (!scale) throw new Error(`Not a cape: expected 64×32, 46×22 or 22×17 (or HD multiples), got ${w}×${h}`);
+  return scale > 0 && 64 * scale <= MAX_SKIN_SIZE ? scale : 0;
+}
+
+/** Result: { canvas, data (ImageData), scale (texels per MC pixel), dataURL } */
+export function prepareCape(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const scale = capeScale(w, h);
+  if (!scale) throw new Error(`Not a cape: expected 64×32, 46×22 or 22×17 (or HD multiples up to ${MAX_SKIN_SIZE} wide as 64×32), got ${w}×${h}`);
   // Normalise onto a 64×32 (×scale) canvas so the model code sees one layout.
   const canvas = document.createElement('canvas');
   canvas.width = 64 * scale; canvas.height = 32 * scale;

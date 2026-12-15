@@ -37,6 +37,7 @@ export function buildGui(app) {
   fCape.add(s.cape, 'name').name('Wearing').disable().listen();
   fCape.add(s.cape, 'show').name('Show cape').onChange(save);
   fCape.add(s.cape, 'tilt', 0, 30, 0.5).name('Hang angle (°)').onChange(save);
+  fCape.add(s.cape, 'thickness', 0, 2, 0.05).name('Thickness (px)').onChange(save);
   fCape.add(s.cape, 'physics', 0, 3, 0.05).name('Swing (0 = stiff)').onChange(save);
   fCape.add({ remove: () => app.removeCape() }, 'remove').name('Remove cape');
 

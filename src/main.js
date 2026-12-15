@@ -591,7 +591,7 @@ class App {
     catch (e) {
       if (/Not a Minecraft skin/.test(e.message)) {
         // Cape-only formats (46×22, 22×17) aren't skins; 64×32 capes need the cape button.
-        try { return this.setCape(await capeFromFile(file), 'custom', file.name.replace(/\.png$/i, '')); } catch {}
+        if (file.type === 'image/png') try { return this.setCape(await capeFromFile(file), 'custom', file.name.replace(/\.png$/i, '')); } catch {}
         return this.setBackgroundFile(file);
       }
       this.toast(e.message, true);
